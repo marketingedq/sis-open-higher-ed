@@ -1,10 +1,10 @@
 # Worker Brief
 
 ## Objective
-- Evolve the current validated workspace into a route-aware product shell with reusable layouts for the applicant and admissions surfaces, while keeping the UI minimal, task-first, and themeable.
+- Wire the current route-aware applicant and admissions shell to the admissions application service so the UI stops reading the domain layer directly and starts behaving like a real product surface.
 
 ## Why It Matters
-- The repo now has a real admissions domain layer. The next frontend step is to stop treating the entire product as one page and move toward actual product screens without losing the clean, low-friction UX.
+- The shell now exists, but the UI still needs a cleaner data boundary, loading/error states, and simpler screen logic if it is going to scale into a real operating system instead of a clever demo.
 
 ## Allowed Paths
 - `src/App.jsx`
@@ -12,6 +12,7 @@
 - `src/main.jsx`
 - `src/components/`
 - `src/routes/`
+- `src/screens/`
 - `index.html`
 
 ## Forbidden Paths
@@ -19,14 +20,14 @@
 - `.codex/`
 - `docs/`
 - `src/domain/`
-- `src/services/`
+- `src/data/`
 - `test/`
 
 ## Required Deliverables
-- Introduce route-level or location-backed screen separation for the applicant and admissions surfaces.
-- Preserve the current theme system and keep institution-selectable color controls usable.
+- Consume `src/services/admissionsApplicationService.js` from the UI instead of importing workflow helpers directly from `src/domain/`.
 - Keep the interface clean, minimal, and production-credible on desktop and mobile.
-- Reuse the current admissions domain outputs instead of inventing disconnected mock copy where possible.
+- Add basic loading, empty, and error handling where needed so the shell feels operational rather than static.
+- Preserve the current theme system and avoid adding visual complexity.
 
 ## Validation
 - `npm run validate`
