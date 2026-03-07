@@ -39,6 +39,8 @@ npm run build
 npm run codex:orchestrator
 npm run codex:tmux
 npm run codex:swarm
+npm run gitlab:create -- --help
+npm run gitlab:push -- --help
 ```
 
 ## Repo layout
@@ -164,6 +166,20 @@ Current blocker:
 - no loaded SSH identity for GitLab
 
 Once credentials are available, the repo is ready to add `origin` and push immediately.
+
+### Create the GitLab project when credentials are available
+
+```bash
+GITLAB_TOKEN=... ./scripts/gitlab/create-repo.sh \
+  --namespace-id <gitlab_namespace_id> \
+  --name sis-open-higher-ed
+```
+
+Then push the current `main` branch:
+
+```bash
+./scripts/gitlab/push-origin.sh --remote-url <ssh_or_https_repo_url>
+```
 
 ## Next implementation targets
 

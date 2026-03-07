@@ -131,3 +131,14 @@ Every unattended run should leave:
 - `.codex/runs/<timestamp>-<task>/metadata.env`
 
 That gives the orchestrator enough material to inspect what happened before touching mainline.
+
+## GitLab handoff
+
+The repo can be published once credentials exist:
+
+```bash
+GITLAB_TOKEN=... ./scripts/gitlab/create-repo.sh \
+  --namespace-id <gitlab_namespace_id> \
+  --name sis-open-higher-ed
+./scripts/gitlab/push-origin.sh --remote-url <repo_url>
+```
