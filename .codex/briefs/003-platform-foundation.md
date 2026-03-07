@@ -1,16 +1,18 @@
 # Worker Brief
 
 ## Objective
-- Add a backend-ready application service layer for the admissions wedge so future UI and API work can consume validated reads, queue queries, and stage actions through one boundary.
+- Add a lightweight API-facing layer and JSON management helpers for the admissions wedge so future HTTP handlers and import/export flows can sit cleanly on top of the service boundary.
 
 ## Why It Matters
-- The domain model now exists, but the app still needs a clean service boundary before a real backend arrives. This layer should become the seam between UI and future persistence or API code.
+- The service and JSON persistence seams now exist. The next step is to expose them through a thin API-oriented layer and lightweight data-management utilities without pulling in a server framework too early.
 
 ## Allowed Paths
 - `docs/`
+- `src/api/`
 - `src/services/`
 - `src/data/`
 - `src/lib/`
+- `test/`
 
 ## Forbidden Paths
 - `scripts/codex/`
@@ -21,9 +23,10 @@
 - `package-lock.json`
 
 ## Required Deliverables
-- Introduce a small application service boundary for admissions records, summaries, queue views, and safe stage advancement.
-- Keep the service layer pure local code; do not introduce a server framework.
-- Document how the UI or future API handlers should consume this layer.
+- Introduce a thin API-oriented layer or handler helpers on top of the admissions application service.
+- Add lightweight JSON management helpers such as import/export, seed, or reset utilities if they fit cleanly.
+- Keep the implementation framework-agnostic; do not introduce a server framework.
+- Document how UI or future API handlers should consume the new layer.
 - Avoid speculative enterprise complexity that is not yet implementable.
 
 ## Validation
