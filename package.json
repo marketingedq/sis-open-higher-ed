@@ -9,6 +9,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "test": "node --test",
+    "test:e2e": "node --test test/*.e2e.test.js",
     "validate": "npm run lint && npm run test && npm run build",
     "preview": "vite preview",
     "codex:orchestrator": "./scripts/codex/start-orchestrator.sh",

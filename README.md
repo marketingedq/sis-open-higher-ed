@@ -13,7 +13,9 @@ This repo is now oriented around a specific wedge: mid-market colleges and unive
 
 More detail:
 - [Product strategy](./docs/product-strategy.md)
+- [Initiative roadmap](./docs/initiative-roadmap.md)
 - [Backend domain validation](./docs/backend-domain-validation.md)
+- [Admissions application service](./docs/admissions-application-service.md)
 - [Student lifecycle and market parity](./docs/student-lifecycle-parity.md)
 - [Procurement readiness](./docs/procurement-readiness.md)
 - [Codex and tmux operating model](./docs/codex-ops.md)
@@ -25,6 +27,9 @@ The React app now presents:
 - `Applicant Portal`: the student-facing flow from submission through enrollment activation
 - `Admissions Cockpit`: the staff-facing queue, review, routing, and approval surface
 - `Validated flow state`: queue priority, activation gates, and operational readiness from the admissions model
+- `Application service seam`: an API-shaped local boundary over records, queues, summaries, and guarded stage actions
+- `Lightweight persistence`: in-memory and JSON-backed repository adapters for local and pilot deployments
+- `End-to-end flow checks`: JSON-backed tests that exercise service, persistence, and guarded stage advancement together
 - `Theme controls`: institution-selectable palettes with user-level overrides
 - `AI guardrails`: source-linked outputs, human approval, fallback queues, and auditability
 - `Builder loop`: the tmux plus long-running Codex operating model used to scale work
@@ -41,6 +46,7 @@ Other useful commands:
 ```bash
 npm run lint
 npm run test
+npm run test:e2e
 npm run build
 npm run validate
 npm run codex:status
@@ -218,6 +224,7 @@ Push the default active branches to GitLab:
 ## Next implementation targets
 
 - Break the prototype into real route-level screens backed by the admissions validation model.
-- Add a backend and persistence layer for the admissions wedge.
+- Add HTTP API handlers on top of the application service layer.
+- Replace JSON persistence with pluggable durable storage once pilot requirements justify it.
 - Add coexistence sync points for incumbent SIS and ERP systems.
 - Wire GitLab remotes into the worker branch promotion loop once credentials exist.
