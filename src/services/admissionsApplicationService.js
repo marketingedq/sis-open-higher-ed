@@ -4,6 +4,7 @@ import {
   buildFlowReadiness,
   buildOperationalAlerts,
   buildOperatorQueue,
+  canAdvanceToStage,
   canTransitionDirectly,
   summarizeApplication,
   validateApplicationRecord,
@@ -109,6 +110,196 @@ function createRecordDetail(record) {
   }
 }
 
+function buildOpenItems(record) {
+  const holds = Array.isArray(record.holds)
+    ? record.holds
+        .filter((item) => item.status === 'active')
+        .map((item) => ({
+          type: 'hold',
+          code: item.code,
+          label: item.reason,
+          status: item.status,
+        }))
+    : []
+  const tasks = Array.isArray(record.tasks)
+    ? record.tasks
+        .filter((item) => item.status !== 'complete')
+        .map((item) => ({
+          type: 'task',
+          code: item.id,
+          label: item.label,
+          status: item.status,
+        }))
+    : []
+  const checklist = Array.isArray(record.checklist)
+    ? record.checklist
+        .filter((item) => item.status !== 'complete')
+        .map((item) => ({
+          type: 'checklist',
+          code: item.code,
+          label: item.code,
+          status: item.status,
+        }))
+    : []
+
+  return [...holds, ...tasks, ...checklist]
+}
+
+function findRecordById(records, id) {
+  return records.find((record) => record.id === id) ?? null
+}
+
+function selectRecordId(records, explicitId, preferredStages) {
+  if (isNonEmptyString(explicitId)) {
+    return findRecordById(records, explicitId)?.id ?? null
+  }
+
+  for (const stage of preferredStages) {
+    const matchingRecord = records.find((record) => record.stage === stage)
+
+    if (matchingRecord) {
+      return matchingRecord.id
+    }
+  }
+
+  return records[0]?.id ?? null
+}
+
+function buildEmptyWorkbenchSnapshot() {
+  return {
+    selection: {
+      applicantId: null,
+      reviewId: null,
+      activationId: null,
+    },
+    applicant: null,
+    admissions: {
+      activationAlerts: [],
+      activationPreview: null,
+      activationReadiness: [],
+      activationRecord: null,
+      activationSummary: null,
+      flowPortfolio: buildFlowPortfolio([]),
+      humanReviewCases: [],
+      operatorQueue: [],
+      readyToActivate: [],
+      reviewAlerts: [],
+      reviewQueueItem: null,
+      reviewReadiness: [],
+      reviewRecord: null,
+      reviewSummary: null,
+      reviewValidation: null,
+      topQueueItem: null,
+    },
+  }
+}
+
+function buildActivationPreview(record) {
+  if (!record) {
+    return null
+  }
+
+  if (record.stage === 'activated') {
+    return {
+      advanced: true,
+      alreadyActivated: true,
+      blockerMessages: [],
+      blockers: [],
+      record,
+    }
+  }
+
+  return advanceApplication(
+    record,
+    'activated',
+    'registrar.preview@sis-open.local',
+    '2026-03-07T15:00:00Z',
+  )
+}
+
+function buildWorkbenchSnapshot(records, selection = {}) {
+  if (records.length === 0) {
+    return buildEmptyWorkbenchSnapshot()
+  }
+
+  const selectedIds = {
+    applicantId: selectRecordId(records, selection.applicantId, [
+      'admitted',
+      'applicant',
+      'review',
+      'deposit-paid',
+      'activated',
+      'inquiry',
+    ]),
+    reviewId: selectRecordId(records, selection.reviewId, [
+      'review',
+      'admitted',
+      'applicant',
+      'deposit-paid',
+      'activated',
+      'inquiry',
+    ]),
+    activationId: selectRecordId(records, selection.activationId, [
+      'deposit-paid',
+      'activated',
+      'admitted',
+      'review',
+      'applicant',
+      'inquiry',
+    ]),
+  }
+
+  const applicantRecord = findRecordById(records, selectedIds.applicantId)
+  const reviewRecord = findRecordById(records, selectedIds.reviewId)
+  const activationRecord = findRecordById(records, selectedIds.activationId)
+  const operatorQueue = buildOperatorQueue(records)
+  const flowPortfolio = buildFlowPortfolio(records)
+  const applicantSummary = applicantRecord ? summarizeApplication(applicantRecord) : null
+  const applicantNextStage = applicantSummary?.nextStage ?? 'activated'
+  const applicantNextStep = applicantRecord
+    ? canAdvanceToStage(applicantRecord, applicantNextStage)
+    : { allowed: false, blockers: [], blockerMessages: [] }
+  const reviewSummary = reviewRecord ? summarizeApplication(reviewRecord) : null
+  const reviewValidation = reviewRecord ? validateApplicationRecord(reviewRecord) : null
+  const reviewReadiness = reviewRecord ? buildFlowReadiness(reviewRecord) : []
+  const reviewAlerts = reviewRecord ? buildOperationalAlerts(reviewRecord) : []
+  const activationSummary = activationRecord ? summarizeApplication(activationRecord) : null
+  const activationReadiness = activationRecord ? buildFlowReadiness(activationRecord) : []
+  const activationAlerts = activationRecord ? buildOperationalAlerts(activationRecord) : []
+
+  return {
+    selection: selectedIds,
+    applicant: applicantRecord
+      ? {
+          ...createRecordDetail(applicantRecord),
+          nextStep: applicantNextStep,
+          openItems: buildOpenItems(applicantRecord),
+        }
+      : null,
+    admissions: {
+      activationAlerts,
+      activationPreview: buildActivationPreview(activationRecord),
+      activationReadiness,
+      activationRecord,
+      activationSummary,
+      flowPortfolio,
+      humanReviewCases: flowPortfolio.evaluations.filter((item) =>
+        item.alerts.some((alert) => alert.code === 'manual-review'),
+      ),
+      operatorQueue,
+      readyToActivate: flowPortfolio.evaluations.filter((item) => item.activationReady),
+      reviewAlerts,
+      reviewQueueItem:
+        operatorQueue.find((item) => item.id === selectedIds.reviewId) ?? operatorQueue[0] ?? null,
+      reviewReadiness,
+      reviewRecord,
+      reviewSummary,
+      reviewValidation,
+      topQueueItem: operatorQueue[0] ?? null,
+    },
+  }
+}
+
 function filterQueueItems(queueItems, query = {}) {
   const filtered = queueItems.filter((item) => {
     if (!matchesOneOf(item.riskLevel, query.riskLevel ?? query.riskLevels)) {
@@ -176,7 +367,7 @@ export function createAdmissionsApplicationService({ repository = createSampleAd
 
         return createSuccess(
           {
-            items: filteredRecords.map((record) => createRecordRead(record)),
+            items: limitItems(filteredRecords, query.limit).map((record) => createRecordRead(record)),
             validation: validateApplicationSet(filteredRecords),
           },
           {
@@ -206,7 +397,7 @@ export function createAdmissionsApplicationService({ repository = createSampleAd
 
         return createSuccess(
           {
-            items: filteredRecords.map((record) => ({
+            items: limitItems(filteredRecords, query.limit).map((record) => ({
               id: record.id,
               validation: validateApplicationRecord(record),
               summary: summarizeApplication(record),
@@ -269,6 +460,18 @@ export function createAdmissionsApplicationService({ repository = createSampleAd
             query,
           },
         )
+      })
+    },
+
+    async getWorkbenchSnapshot(selection = {}) {
+      return runWithRepository(async () => {
+        const records = await repository.listRecords()
+        const snapshot = buildWorkbenchSnapshot(records, selection)
+
+        return createSuccess(snapshot, {
+          totalRecords: records.length,
+          selection: snapshot.selection,
+        })
       })
     },
 

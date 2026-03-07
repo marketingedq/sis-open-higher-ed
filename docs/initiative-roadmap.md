@@ -2,122 +2,148 @@
 
 ## Intent
 
-The project is not trying to become a generic, sprawling campus admin portal. The goal is narrower and stronger:
+The project is not trying to become a generic campus portal. The goal is tighter:
 
 - build the open-source higher-ed operating system that starts with admissions-to-enrollment
-- keep the experience calmer and simpler than incumbent SIS products
+- keep the UX calmer, lighter, and easier to learn than Ellucian and Workday-class systems
 - make AI useful only when it is auditable, reviewable, and policy-bound
-- let institutions own the data and evolve from lightweight local deployment toward fuller platform adoption
+- keep the platform institution-owned, inspectable, and easy to evolve
 
-## Design direction
+## Design Reflection
 
-The product should keep these traits:
+The product direction is strongest when it stays minimal and task-first.
 
-- minimal, task-first UI
-- strong domain validation underneath the UI
-- thin service boundaries instead of direct component-to-domain imports
-- lightweight persistence first
-- upgrade path to real APIs and real databases later
+What is working:
 
-What to avoid:
+- route-aware applicant and admissions surfaces
+- user-selectable theme presets and custom colors
+- domain-first workflow validation instead of UI-only demos
+- one clear operating wedge instead of a generic SIS claim
 
-- bloated “all of higher ed at once” surface area
-- hidden automation with unclear decision ownership
-- premature microservices or infrastructure sprawl
-- database design that outruns the validated workflow model
+What still needs discipline:
 
-## Lightweight architecture
+- avoid turning the UI into a strategy deck
+- keep every screen anchored to real records and actionable state
+- add interactions only when they use the same guarded service/API seam
+- keep the copy short and operational
 
-Current architecture should evolve in this order:
+## Lightweight Architecture
+
+The current architecture should stay deliberately simple:
 
 1. `Domain layer`
-   - admissions workflow rules
-   - validation
-   - readiness and queue scoring
+   - admissions lifecycle rules
+   - validation and integrity checks
+   - readiness, alerts, and queue scoring
    - immutable stage transitions
 2. `Application service layer`
-   - query methods
-   - summary reads
-   - guarded actions
    - stable result envelopes
-3. `Repository layer`
-   - in-memory repository for fast local iteration
-   - JSON file repository for lightweight persistence and end-to-end flow validation
-4. `API layer`
-   - thin handlers that call the service layer
-   - no duplicated workflow logic
+   - read models for records, queue, portfolio, and workbench snapshots
+   - guarded workflow actions
+3. `Thin API layer`
+   - request parsing
+   - status-code mapping
+   - no duplicated business logic
+4. `Repository layer`
+   - in-memory adapter for UI and local iteration
+   - JSON file adapter for persisted end-to-end validation
 5. `Database layer`
-   - replace repository implementation only after the service boundary is stable
+   - replace only the repository implementation when concurrency and scale require it
 
-## Database strategy
+The core rule is:
+
+- do not design the database beyond the validated workflow contract
+
+## Database Strategy
 
 Short term:
 
-- use JSON-backed persistence for local workflows, demo environments, and end-to-end validation
+- use JSON-backed persistence for local, pilot, and self-hosted environments
 - keep records human-readable and easy to inspect
-- preserve audit entries and direct workflow state in one place
+- validate audit history, stage state, checklist state, and integration state together
 
 Medium term:
 
-- move to a transactional database only when concurrent writes, multi-user coordination, and institution-scale history make JSON inadequate
-- keep the same repository contract so the rest of the app does not care whether storage is JSON or SQL
+- move to a transactional store only when multi-user coordination and history volume justify it
+- keep the repository contract stable so service, UI, and API layers stay unchanged
 
-The key principle is:
+## Delivery Model
 
-- do not design the database before the workflow contract is stable
+Near term:
 
-## Implementation phases
+- GitLab as the canonical engineering control plane
+- long-running Codex workers in isolated worktrees under `tmux`
+- human-reviewed promotion into `main`
 
-### Phase 1: Admissions operating core
+Public OSS distribution later:
+
+- mirror outward after the canonical GitLab workflow is stable
+
+## Implementation Phases
+
+### Phase 1: Admissions Operating Core
 
 - validated admissions domain model
-- minimal applicant and admissions surfaces
-- application service layer
-- JSON or in-memory persistence options
-- end-to-end stage advancement tests
-
-### Phase 2: Real UI workflow wiring
-
-- connect screens to the service layer
 - route-aware applicant and admissions surfaces
-- editable task, checklist, and document workflows
-- operator actions backed by guarded mutations
+- application service seam
+- in-memory and JSON-backed repositories
+- service and JSON-backed end-to-end tests
 
-### Phase 3: API and persistence hardening
+### Phase 2: API and Interaction Hardening
 
-- add API handlers around the service layer
-- introduce authentication and role boundaries
-- choose durable database storage
-- add migration and seed tooling
+- thin API handlers over the service seam
+- UI loaded from the API contract rather than direct domain imports
+- guarded stage advancement through the same contract
+- comprehensive request/response tests
 
-### Phase 4: Broader student lifecycle
+### Phase 3: Operational Editing
 
-- onboarding
+- document intake and status mutations
+- checklist completion and follow-through actions
+- hold and task management
+- role-aware action guards
+
+### Phase 4: Broader Student Lifecycle
+
+- onboarding and activation completion
 - advising adjacency
-- registrar and academic records
-- coexistence integrations with incumbent SIS and ERP systems
+- registrar and academic record foundations
+- coexistence integrations with incumbent SIS, CRM, and ERP tools
 
-## Enterprise parity without enterprise bloat
+## Enterprise Parity Without Enterprise Bloat
 
-The parity goal should be functional, not cosmetic.
+Parity should be functional, not cosmetic.
 
-We win by being:
+We need to match leaders on:
 
-- easier for applicants and staff to use
-- clearer about what blocks progress
-- safer about workflow state and approvals
-- easier to self-host, inspect, and extend
+- applicant and staff workflow coverage
+- auditability
+- permissions and approvals
+- lifecycle visibility
+- coexistence integration posture
+- procurement readiness for `RFI`, `RFP`, and `RFQ`
 
-We do not need to win by:
+We should not match them by copying:
 
-- cloning every incumbent module immediately
-- copying enterprise UX complexity
-- building generic middleware before the product contract is proven
+- unnecessary navigation depth
+- dashboard clutter
+- opaque automation
+- implementation-heavy configuration before the workflow contract is proven
 
-## Near-term execution priorities
+## Quality Gates
 
-- merge the route-aware UI branch if it stays consistent with the simplified product direction
-- merge the application service boundary and JSON persistence support
-- expand end-to-end tests around service plus persistence
-- start wiring the UI to the service layer instead of directly to static domain data
-- keep GitLab as canonical source control and use a mirror only when public distribution is needed
+Every meaningful feature slice should satisfy:
+
+- domain validation exists or is updated
+- service/API contract is covered by tests
+- JSON-backed end-to-end flow still passes
+- UI uses the service/API seam rather than duplicating business rules
+- the workflow is simpler to use after the change, not more complicated
+
+## Immediate Priorities
+
+- finish wiring the UI to the service/API contract
+- expand guarded mutations beyond stage advancement
+- keep the shell minimal while adding real operator interactions
+- connect GitLab remote management once credentials exist
+- continue using unattended Codex workers for bounded, reviewable implementation slices

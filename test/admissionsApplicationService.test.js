@@ -46,6 +46,17 @@ test('getRecord returns detailed readiness and alerts for a single record', asyn
   assert.equal(result.data.alerts.some((item) => item.code === 'manual-review'), true)
 })
 
+test('getWorkbenchSnapshot returns a stable UI-facing read model from the service seam', async () => {
+  const service = createService()
+  const result = await service.getWorkbenchSnapshot()
+
+  assert.equal(result.ok, true)
+  assert.equal(result.data.applicant.record.id, 'APP-2026-0215')
+  assert.equal(result.data.admissions.reviewRecord.id, 'APP-2026-0188')
+  assert.equal(result.data.admissions.activationRecord.id, 'APP-2026-0142')
+  assert.equal(result.data.admissions.operatorQueue[0].id, 'APP-2026-0188')
+})
+
 test('evaluateStageAdvance exposes blockers for records that cannot move forward', async () => {
   const service = createService()
   const result = await service.evaluateStageAdvance({

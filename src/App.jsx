@@ -3,18 +3,8 @@ import './App.css'
 import StatusPill from './components/StatusPill.jsx'
 import SurfaceShell from './components/SurfaceShell.jsx'
 import ThemeControls from './components/ThemeControls.jsx'
-import {
-  advanceApplication,
-  applicationStages,
-  buildFlowPortfolio,
-  buildFlowReadiness,
-  buildOperationalAlerts,
-  buildOperatorQueue,
-  canAdvanceToStage,
-  sampleApplications,
-  summarizeApplication,
-  validateApplicationRecord,
-} from './domain/admissionsFlow.js'
+import { applicationStages } from './domain/admissionsFlow.js'
+import { useAdmissionsWorkbench } from './hooks/useAdmissionsWorkbench.js'
 import { experiences, guardrails, modeOptions } from './siteContent.js'
 import { admissionsRoutes, applicantRoutes, navigateTo, useCurrentRoute } from './routes/router.js'
 import {
@@ -72,6 +62,7 @@ const screenRegistry = {
 function App() {
   const route = useCurrentRoute()
   const [themeChoice, setThemeChoice] = useState(loadStoredTheme)
+  const { action, advanceStage, data, error, loading, refreshing, reload } = useAdmissionsWorkbench()
 
   const runtimeTheme = buildTheme(themeChoice.colors)
   const surfaceExperience =
@@ -80,73 +71,6 @@ function App() {
     route.surface === 'applicant' ? modeOptions[0].label : 'Admissions Cockpit'
   const surfaceRoutes = route.surface === 'applicant' ? applicantRoutes : admissionsRoutes
   const ActiveScreen = screenRegistry[route.surface][route.id]
-
-  const applicantRecord = sampleApplications[2]
-  const reviewRecord = sampleApplications[1]
-  const activationRecord = sampleApplications[0]
-
-  const applicantSummary = summarizeApplication(applicantRecord)
-  const applicantValidation = validateApplicationRecord(applicantRecord)
-  const applicantReadiness = buildFlowReadiness(applicantRecord)
-  const applicantAlerts = buildOperationalAlerts(applicantRecord)
-  const applicantNextStep = canAdvanceToStage(
-    applicantRecord,
-    applicantSummary.nextStage ?? 'activated',
-  )
-
-  const operatorQueue = buildOperatorQueue(sampleApplications)
-  const flowPortfolio = buildFlowPortfolio(sampleApplications)
-  const readyToActivate = flowPortfolio.evaluations.filter((item) => item.activationReady)
-  const humanReviewCases = flowPortfolio.evaluations.filter((item) =>
-    item.alerts.some((alert) => alert.code === 'manual-review'),
-  )
-  const topQueueItem = operatorQueue[0]
-
-  const reviewSummary = summarizeApplication(reviewRecord)
-  const reviewValidation = validateApplicationRecord(reviewRecord)
-  const reviewReadiness = buildFlowReadiness(reviewRecord)
-  const reviewAlerts = buildOperationalAlerts(reviewRecord)
-  const reviewQueueItem =
-    operatorQueue.find((item) => item.id === reviewRecord.id) ?? topQueueItem ?? null
-
-  const activationSummary = summarizeApplication(activationRecord)
-  const activationReadiness = buildFlowReadiness(activationRecord)
-  const activationAlerts = buildOperationalAlerts(activationRecord)
-  const activationPreview = advanceApplication(
-    activationRecord,
-    'activated',
-    'registrar@institution.edu',
-    '2026-03-07T15:00:00Z',
-  )
-
-  const applicant = {
-    alerts: applicantAlerts,
-    nextStep: applicantNextStep,
-    openItems: buildOpenItems(applicantRecord),
-    readiness: applicantReadiness,
-    record: applicantRecord,
-    summary: applicantSummary,
-    validation: applicantValidation,
-  }
-
-  const admissions = {
-    activationAlerts,
-    activationPreview,
-    activationReadiness,
-    activationRecord,
-    activationSummary,
-    flowPortfolio,
-    humanReviewCases,
-    operatorQueue,
-    readyToActivate,
-    reviewAlerts,
-    reviewQueueItem,
-    reviewReadiness,
-    reviewRecord,
-    reviewSummary,
-    reviewValidation,
-    topQueueItem,
-  }
 
   const surfaceOptions = [
     {
@@ -197,6 +121,123 @@ function App() {
         [field]: value,
       },
     }))
+  }
+
+  const sharedRailSections = [
+    <ThemeControls
+      key="theme"
+      onChoosePreset={choosePreset}
+      onReset={resetTheme}
+      onUpdateTheme={updateTheme}
+      themeChoice={themeChoice}
+      themeFields={themeFields}
+      themeLabel={getThemeLabel(themeChoice)}
+      themePresets={themePresets}
+    />,
+  ]
+
+  if (error && !data) {
+    return (
+      <SurfaceShell
+        currentPath={route.path}
+        currentSurface={route.surface}
+        eyebrow={
+          route.surface === 'applicant' ? 'Student-facing surface' : 'Staff-facing surface'
+        }
+        railSections={[
+          ...sharedRailSections,
+          <section className="shell-card" key="error-rail">
+            <p className="eyebrow">Recovery</p>
+            <h2>Reload snapshot</h2>
+            <p className="section-copy">
+              Keep the UI deterministic. Retry the full snapshot instead of working from partial state.
+            </p>
+            <button className="ghost-button" onClick={() => reload()}>
+              Retry load
+            </button>
+          </section>,
+        ]}
+        routes={surfaceRoutes}
+        sidebarSections={[
+          <section className="shell-card" key="error-sidebar">
+            <p className="eyebrow">Workbench status</p>
+            <h2>Unavailable</h2>
+            <p className="section-copy">{error.message}</p>
+          </section>,
+        ]}
+        surfaceOptions={surfaceOptions}
+        supportingCopy={surfaceExperience.modeIntro}
+        title={surfaceLabel}
+        trustPills={surfaceExperience.trustPills}
+      >
+        <section className="screen-stack">
+          <article className="shell-card">
+            <EmptyState
+              copy={error.message}
+              title={`Load failed (${error.status ?? 'error'})`}
+            />
+          </article>
+        </section>
+      </SurfaceShell>
+    )
+  }
+
+  if (loading || !data?.applicant || !data?.admissions) {
+    const loadingCopy = refreshing
+      ? 'Refreshing the admissions workbench from the local API contract.'
+      : 'Loading the admissions workbench from the local API contract.'
+
+    return (
+      <SurfaceShell
+        currentPath={route.path}
+        currentSurface={route.surface}
+        eyebrow={
+          route.surface === 'applicant' ? 'Student-facing surface' : 'Staff-facing surface'
+        }
+        railSections={[
+          ...sharedRailSections,
+          <section className="shell-card" key="loading-rail">
+            <p className="eyebrow">Architecture</p>
+            <h2>Thin local API</h2>
+            <p className="section-copy">
+              The UI now waits on the same contract the future HTTP layer will expose.
+            </p>
+          </section>,
+        ]}
+        routes={surfaceRoutes}
+        sidebarSections={[
+          <section className="shell-card" key="loading-sidebar">
+            <p className="eyebrow">Workbench status</p>
+            <h2>Loading</h2>
+            <p className="section-copy">{loadingCopy}</p>
+          </section>,
+        ]}
+        surfaceOptions={surfaceOptions}
+        supportingCopy={surfaceExperience.modeIntro}
+        title={surfaceLabel}
+        trustPills={surfaceExperience.trustPills}
+      >
+        <section className="screen-stack">
+          <article className="shell-card">
+            <EmptyState
+              copy={loadingCopy}
+              title={refreshing ? 'Refreshing workbench' : 'Loading workbench'}
+            />
+          </article>
+        </section>
+      </SurfaceShell>
+    )
+  }
+
+  const applicant = data.applicant
+  const admissions = {
+    ...data.admissions,
+    action,
+    onAdvanceActivation: () =>
+      advanceStage({
+        id: data.admissions.activationRecord?.id,
+        targetStage: 'activated',
+      }),
   }
 
   const sidebarSections =
@@ -279,16 +320,7 @@ function App() {
   const railSections =
     route.surface === 'applicant'
       ? [
-          <ThemeControls
-            key="theme"
-            onChoosePreset={choosePreset}
-            onReset={resetTheme}
-            onUpdateTheme={updateTheme}
-            themeChoice={themeChoice}
-            themeFields={themeFields}
-            themeLabel={getThemeLabel(themeChoice)}
-            themePresets={themePresets}
-          />,
+          ...sharedRailSections,
           <section className="shell-card" key="applicant-state">
             <p className="eyebrow">Portal state</p>
             <h2>{applicant.summary.student}</h2>
@@ -307,16 +339,7 @@ function App() {
           </section>,
         ]
       : [
-          <ThemeControls
-            key="theme"
-            onChoosePreset={choosePreset}
-            onReset={resetTheme}
-            onUpdateTheme={updateTheme}
-            themeChoice={themeChoice}
-            themeFields={themeFields}
-            themeLabel={getThemeLabel(themeChoice)}
-            themePresets={themePresets}
-          />,
+          ...sharedRailSections,
           <section className="shell-card" key="ops-state">
             <p className="eyebrow">Operations health</p>
             <h2>Admissions wedge</h2>
@@ -915,6 +938,9 @@ function AdmissionsActivationScreen({ admissions }) {
   const completedIntegrations = Object.values(admissions.activationRecord.integrations).filter(
     (value) => value === 'complete',
   ).length
+  const canActivate =
+    admissions.activationRecord.stage !== 'activated' && admissions.activationPreview?.advanced
+  const actionMessage = admissions.action?.message ?? null
 
   return (
     <section className="screen-stack">
@@ -939,6 +965,24 @@ function AdmissionsActivationScreen({ admissions }) {
             <span className="neutral-pill">{admissions.activationRecord.term}</span>
             <span className="neutral-pill">{admissions.activationRecord.id}</span>
             <span className="neutral-pill">{formatStatusLabel(admissions.activationRecord.stage)}</span>
+          </div>
+          <div className="action-row">
+            <button
+              className="ghost-button"
+              disabled={!canActivate || admissions.action?.status === 'pending'}
+              onClick={admissions.onAdvanceActivation}
+            >
+              {admissions.activationRecord.stage === 'activated'
+                ? 'Already activated'
+                : admissions.action?.status === 'pending'
+                  ? 'Advancing record'
+                  : 'Run activation handoff'}
+            </button>
+            {actionMessage ? (
+              <span className={`inline-message tone-${admissions.action?.status ?? 'info'}`}>
+                {actionMessage}
+              </span>
+            ) : null}
           </div>
           <div className="metric-grid">
             <MetricTile
@@ -1125,14 +1169,6 @@ function StageTrack({ currentStage }) {
       })}
     </div>
   )
-}
-
-function buildOpenItems(record) {
-  return [
-    ...buildHoldRows(record).filter((item) => item.badge === 'active'),
-    ...buildTaskRows(record).filter((item) => item.badge !== 'complete'),
-    ...buildChecklistRows(record).filter((item) => item.badge !== 'complete'),
-  ]
 }
 
 function buildDocumentRows(record) {

@@ -48,6 +48,7 @@ Current methods:
 - `listSummaries(query)` / `getRecordSummary(id)`: lightweight summary reads for dashboards or status cards.
 - `getPortfolioSummary(query)`: aggregate counts across the filtered record set.
 - `getQueueView(query)`: operator queue items with risk ranking and optional `riskLevel`, `blockedOnly`, and `limit` filtering.
+- `getWorkbenchSnapshot(selection)`: UI-facing read model for the applicant portal and admissions cockpit, selected by record id or sensible defaults.
 - `evaluateStageAdvance({ id, targetStage })`: dry-run of the next stage action with blockers and summary context.
 - `advanceStage({ id, targetStage, actor, at })`: guarded stage advancement that persists only after domain checks pass.
 
@@ -92,9 +93,9 @@ if (queueResult.ok) {
 }
 ```
 
-## Future API handler usage
+## Thin API handler usage
 
-Server-side handlers can keep the same service contract and replace only the repository implementation.
+The repo now includes a thin API-style handler in `src/api/admissionsApi.js`. It parses request state, maps status codes, and delegates straight into the service contract. A future HTTP server can keep that same layering and replace only transport and repository wiring.
 
 ```js
 const result = await admissionsService.advanceStage({
