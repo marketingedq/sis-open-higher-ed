@@ -4,6 +4,21 @@ const JSON_HEADERS = Object.freeze({
   'content-type': 'application/json; charset=utf-8',
 })
 
+const ADMISSIONS_API_ROUTES = Object.freeze([
+  { method: 'GET', pattern: ['health'], handler: 'health' },
+  { method: 'GET', pattern: ['workbench'], handler: 'getWorkbench' },
+  { method: 'GET', pattern: ['records'], handler: 'listRecords' },
+  { method: 'GET', pattern: ['records', ':id'], handler: 'getRecord' },
+  { method: 'GET', pattern: ['records', ':id', 'summary'], handler: 'getRecordSummary' },
+  { method: 'GET', pattern: ['records', ':id', 'stage-advance'], handler: 'evaluateStageAdvance' },
+  { method: 'GET', pattern: ['queue'], handler: 'getQueue' },
+  { method: 'GET', pattern: ['portfolio'], handler: 'getPortfolio' },
+  { method: 'GET', pattern: ['management', 'export'], handler: 'exportRecords' },
+  { method: 'POST', pattern: ['management', 'import'], handler: 'importRecords' },
+  { method: 'POST', pattern: ['management', 'reset'], handler: 'resetRecords' },
+  { method: 'POST', pattern: ['actions', 'stage-advance'], handler: 'advanceStage' },
+])
+
 function createJsonResponse(status, body) {
   return {
     ok: status >= 200 && status < 300,
@@ -23,6 +38,8 @@ function getStatusForErrorCode(code) {
       return 404
     case 'stage-advance-blocked':
       return 409
+    case 'unsupported-operation':
+      return 501
     case 'repository-error':
       return 500
     default:
@@ -51,6 +68,76 @@ function responseFromResult(result, successStatus = 200) {
 
 function normalizeUrl(url) {
   return new URL(typeof url === 'string' ? url : '/api/admissions/health', 'https://sis-open.local')
+}
+
+function createRequestContext(request = {}) {
+  const method = (request.method ?? 'GET').toUpperCase()
+  const url = normalizeUrl(request.url)
+
+  return {
+    method,
+    request,
+    segments: url.pathname.split('/').filter(Boolean),
+    url,
+  }
+}
+
+function getAdmissionsPathSegments(segments) {
+  if (segments[0] !== 'api' || segments[1] !== 'admissions') {
+    return null
+  }
+
+  return segments.slice(2)
+}
+
+function matchRoutePattern(pathSegments, pattern) {
+  if (pathSegments.length !== pattern.length) {
+    return null
+  }
+
+  const params = {}
+
+  for (let index = 0; index < pattern.length; index += 1) {
+    const expectedSegment = pattern[index]
+    const actualSegment = pathSegments[index]
+
+    if (expectedSegment.startsWith(':')) {
+      params[expectedSegment.slice(1)] = actualSegment
+      continue
+    }
+
+    if (expectedSegment !== actualSegment) {
+      return null
+    }
+  }
+
+  return params
+}
+
+function resolveAdmissionsRoute(method, pathSegments) {
+  for (const route of ADMISSIONS_API_ROUTES) {
+    if (route.method !== method) {
+      continue
+    }
+
+    const params = matchRoutePattern(pathSegments, route.pattern)
+
+    if (params) {
+      return {
+        handlerName: route.handler,
+        params,
+      }
+    }
+  }
+
+  return null
+}
+
+function createServiceHandler(run, { successStatus = 200 } = {}) {
+  return async (context) => {
+    const result = await run(context)
+    return responseFromResult(result, successStatus)
+  }
 }
 
 function readSearchParam(searchParams, key) {
@@ -151,130 +238,126 @@ function requireValue(body, key, label) {
   return null
 }
 
-export function createAdmissionsApi({
+export function createAdmissionsApiHandlers({
   service = createSampleAdmissionsApplicationService(),
 } = {}) {
   return {
+    health() {
+      return createJsonResponse(200, {
+        ok: true,
+        data: {
+          status: 'ok',
+          surface: 'admissions',
+        },
+      })
+    },
+
+    getWorkbench: createServiceHandler(({ url }) =>
+      service.getWorkbenchSnapshot(readWorkbenchSelection(url.searchParams)),
+    ),
+
+    listRecords: createServiceHandler(({ url }) => service.listRecords(readRecordQuery(url.searchParams))),
+
+    getRecord: createServiceHandler(({ params }) => service.getRecord(params.id)),
+
+    getRecordSummary: createServiceHandler(({ params }) => service.getRecordSummary(params.id)),
+
+    evaluateStageAdvance: createServiceHandler(({ params, url }) => {
+      const targetStage = url.searchParams.get('targetStage')
+
+      if (!targetStage) {
+        return createError('invalid-request', 'targetStage is required.', {
+          field: 'targetStage',
+        })
+      }
+
+      return service.evaluateStageAdvance({
+        id: params.id,
+        targetStage,
+      })
+    }),
+
+    getQueue: createServiceHandler(({ url }) => service.getQueueView(readQueueQuery(url.searchParams))),
+
+    getPortfolio: createServiceHandler(({ url }) =>
+      service.getPortfolioSummary(readRecordQuery(url.searchParams)),
+    ),
+
+    exportRecords: createServiceHandler(({ url }) => service.exportRecords(readRecordQuery(url.searchParams))),
+
+    importRecords: createServiceHandler(async ({ request }) => {
+      const body = await parseBody(request)
+      return service.importRecords(body)
+    }),
+
+    resetRecords: createServiceHandler(() => service.resetRecords()),
+
+    advanceStage: createServiceHandler(async ({ request }) => {
+      const body = await parseBody(request)
+      const idError = requireValue(body, 'id', 'Record id')
+
+      if (idError) {
+        return idError
+      }
+
+      const targetStageError = requireValue(body, 'targetStage', 'Target stage')
+
+      if (targetStageError) {
+        return targetStageError
+      }
+
+      const actorError = requireValue(body, 'actor', 'Actor')
+
+      if (actorError) {
+        return actorError
+      }
+
+      return service.advanceStage({
+        id: body.id,
+        targetStage: body.targetStage,
+        actor: body.actor,
+        at: body.at,
+      })
+    }),
+  }
+}
+
+export function createAdmissionsApi({
+  service = createSampleAdmissionsApplicationService(),
+} = {}) {
+  const handlers = createAdmissionsApiHandlers({ service })
+
+  return {
+    handlers,
+
     async handle(request = {}) {
       try {
-        const method = (request.method ?? 'GET').toUpperCase()
-        const url = normalizeUrl(request.url)
-        const segments = url.pathname.split('/').filter(Boolean)
+        const context = createRequestContext(request)
+        const pathSegments = getAdmissionsPathSegments(context.segments)
 
-        if (segments[0] !== 'api' || segments[1] !== 'admissions') {
+        if (!pathSegments) {
           return createJsonResponse(
             404,
-            createError('not-found', `Admissions endpoint "${url.pathname}" was not found.`),
+            createError('not-found', `Admissions endpoint "${context.url.pathname}" was not found.`),
           )
         }
 
-        if (method === 'GET' && segments[2] === 'health' && segments.length === 3) {
-          return createJsonResponse(200, {
-            ok: true,
-            data: {
-              status: 'ok',
-              surface: 'admissions',
-            },
-          })
+        const matchedRoute = resolveAdmissionsRoute(context.method, pathSegments)
+
+        if (!matchedRoute) {
+          return createJsonResponse(
+            404,
+            createError(
+              'not-found',
+              `Admissions endpoint "${context.method} ${context.url.pathname}" was not found.`,
+            ),
+          )
         }
 
-        if (method === 'GET' && segments[2] === 'workbench' && segments.length === 3) {
-          const result = await service.getWorkbenchSnapshot(readWorkbenchSelection(url.searchParams))
-          return responseFromResult(result)
-        }
-
-        if (method === 'GET' && segments[2] === 'records' && segments.length === 3) {
-          const result = await service.listRecords(readRecordQuery(url.searchParams))
-          return responseFromResult(result)
-        }
-
-        if (method === 'GET' && segments[2] === 'records' && segments.length === 4) {
-          const result = await service.getRecord(segments[3])
-          return responseFromResult(result)
-        }
-
-        if (
-          method === 'GET' &&
-          segments[2] === 'records' &&
-          segments[4] === 'summary' &&
-          segments.length === 5
-        ) {
-          const result = await service.getRecordSummary(segments[3])
-          return responseFromResult(result)
-        }
-
-        if (
-          method === 'GET' &&
-          segments[2] === 'records' &&
-          segments[4] === 'stage-advance' &&
-          segments.length === 5
-        ) {
-          const targetStage = url.searchParams.get('targetStage')
-
-          if (!targetStage) {
-            return createJsonResponse(
-              400,
-              createError('invalid-request', 'targetStage is required.', {
-                field: 'targetStage',
-              }),
-            )
-          }
-
-          const result = await service.evaluateStageAdvance({
-            id: segments[3],
-            targetStage,
-          })
-          return responseFromResult(result)
-        }
-
-        if (method === 'GET' && segments[2] === 'queue' && segments.length === 3) {
-          const result = await service.getQueueView(readQueueQuery(url.searchParams))
-          return responseFromResult(result)
-        }
-
-        if (method === 'GET' && segments[2] === 'portfolio' && segments.length === 3) {
-          const result = await service.getPortfolioSummary(readRecordQuery(url.searchParams))
-          return responseFromResult(result)
-        }
-
-        if (
-          method === 'POST' &&
-          segments[2] === 'actions' &&
-          segments[3] === 'stage-advance' &&
-          segments.length === 4
-        ) {
-          const body = await parseBody(request)
-          const idError = requireValue(body, 'id', 'Record id')
-
-          if (idError) {
-            return createJsonResponse(400, idError)
-          }
-
-          const targetStageError = requireValue(body, 'targetStage', 'Target stage')
-
-          if (targetStageError) {
-            return createJsonResponse(400, targetStageError)
-          }
-
-          const actorError = requireValue(body, 'actor', 'Actor')
-
-          if (actorError) {
-            return createJsonResponse(400, actorError)
-          }
-
-          const result = await service.advanceStage({
-            id: body.id,
-            targetStage: body.targetStage,
-            actor: body.actor,
-            at: body.at,
-          })
-          return responseFromResult(result)
-        }
-
-        return createJsonResponse(
-          404,
-          createError('not-found', `Admissions endpoint "${method} ${url.pathname}" was not found.`),
-        )
+        return await handlers[matchedRoute.handlerName]({
+          ...context,
+          params: matchedRoute.params,
+        })
       } catch (error) {
         if (error?.ok === false) {
           return createJsonResponse(getStatusForErrorCode(error.error.code), error)

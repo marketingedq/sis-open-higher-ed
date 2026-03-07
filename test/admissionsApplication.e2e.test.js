@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { createJsonFileAdmissionsRepository } from '../src/data/jsonFileAdmissionsRepository.js'
+import { sampleApplications } from '../src/domain/admissionsFlow.js'
 import { createAdmissionsApplicationService } from '../src/services/admissionsApplicationService.js'
 
 async function createJsonService() {
@@ -71,4 +72,25 @@ test('json-backed service returns structured blocking errors end to end', async 
     ),
     true,
   )
+})
+
+test('json-backed service imports and resets full record snapshots on disk', async () => {
+  const { filePath, service } = await createJsonService()
+  const importedRecords = [structuredClone(sampleApplications[0])]
+
+  const importResult = await service.importRecords({ records: importedRecords })
+  const importedFile = JSON.parse(await readFile(filePath, 'utf8'))
+
+  assert.equal(importResult.ok, true)
+  assert.equal(importResult.data.items.length, 1)
+  assert.equal(importedFile.length, 1)
+  assert.equal(importedFile[0].id, 'APP-2026-0142')
+
+  const resetResult = await service.resetRecords()
+  const resetFile = JSON.parse(await readFile(filePath, 'utf8'))
+
+  assert.equal(resetResult.ok, true)
+  assert.equal(resetResult.data.items.length, sampleApplications.length)
+  assert.equal(resetFile.length, sampleApplications.length)
+  assert.equal(resetFile[0].id, sampleApplications[0].id)
 })
