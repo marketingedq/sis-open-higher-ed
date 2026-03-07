@@ -3,6 +3,8 @@ import test from 'node:test'
 
 import {
   advanceApplication,
+  clearHold,
+  completeChecklistItem,
   evaluateCurrentStageIntegrity,
   buildFlowPortfolio,
   buildFlowReadiness,
@@ -11,11 +13,18 @@ import {
   canAdvanceToStage,
   canTransitionDirectly,
   getBlockingItems,
+  receiveDocument,
   sampleApplications,
+  selectChecklistInteractions,
   selectCurrentStageRequirements,
+  selectDocumentInteractions,
+  selectHoldInteractions,
+  selectTaskInteractions,
   summarizeApplication,
+  updateTask,
   validateApplicationRecord,
   validateApplicationSet,
+  verifyDocument,
 } from '../src/domain/admissionsFlow.js'
 
 test('sample applications validate as production-safe records', () => {
@@ -102,6 +111,207 @@ test('advanceApplication rejects missing actor context', () => {
 
   assert.equal(result.advanced, false)
   assert.equal(result.blockerMessages[0], 'Actor is required for stage changes.')
+})
+
+test('interaction selectors expose workflow impact for documents, checklist items, holds, and tasks', () => {
+  const documents = selectDocumentInteractions(sampleApplications[1])
+  const checklist = selectChecklistInteractions(sampleApplications[2])
+  const holds = selectHoldInteractions(sampleApplications[2])
+  const tasks = selectTaskInteractions(sampleApplications[2])
+  const transcript = documents.find((item) => item.type === 'transcript')
+  const residencyProof = documents.find((item) => item.type === 'residency-proof')
+  const orientation = checklist.find((item) => item.code === 'orientation-booked')
+  const depositHold = holds.find((item) => item.code === 'deposit-cleared')
+
+  assert.equal(transcript.received, true)
+  assert.equal(transcript.blocksCurrentStageIntegrity, false)
+  assert.equal(transcript.blocksNextStage, true)
+  assert.equal(transcript.blocksActivation, true)
+  assert.equal(residencyProof.blocksNextStage, false)
+  assert.equal(orientation.blocksCurrentStageIntegrity, false)
+  assert.equal(orientation.blocksNextStage, false)
+  assert.equal(orientation.blocksActivation, true)
+  assert.equal(depositHold.blocksCurrentStageIntegrity, false)
+  assert.equal(depositHold.blocksNextStage, true)
+  assert.equal(depositHold.blocksActivation, true)
+  assert.equal(tasks[0].requiresAttention, true)
+  assert.equal(tasks[0].severity, 'medium')
+})
+
+test('document and checklist selectors synthesize missing required items for invalid records', () => {
+  const invalidRecord = structuredClone(sampleApplications[1])
+  invalidRecord.documents = invalidRecord.documents.filter((item) => item.type !== 'transcript')
+  invalidRecord.checklist = invalidRecord.checklist.filter((item) => item.code !== 'decision-approved')
+
+  const transcript = selectDocumentInteractions(invalidRecord).find((item) => item.type === 'transcript')
+  const decisionApproved = selectChecklistInteractions(invalidRecord).find(
+    (item) => item.code === 'decision-approved',
+  )
+
+  assert.equal(transcript.synthetic, true)
+  assert.equal(transcript.status, 'missing')
+  assert.equal(transcript.blocksCurrentStageIntegrity, true)
+  assert.equal(decisionApproved.synthetic, true)
+  assert.equal(decisionApproved.status, 'open')
+  assert.equal(decisionApproved.blocksNextStage, true)
+})
+
+test('receiveDocument records receipt immutably with an audit entry', () => {
+  const source = structuredClone(sampleApplications[1])
+  const originalAuditCount = source.auditLog.length
+  source.documents.find((item) => item.type === 'transcript').status = 'missing'
+  source.documents.find((item) => item.type === 'transcript').updatedAt = '2026-02-25T08:00:00Z'
+  const result = receiveDocument(
+    source,
+    'transcript',
+    'intake@institution.edu',
+    '2026-03-06T09:15:00Z',
+  )
+
+  assert.equal(result.received, true)
+  assert.equal(result.record.documents.find((item) => item.type === 'transcript').status, 'received')
+  assert.equal(
+    result.record.documents.find((item) => item.type === 'transcript').updatedAt,
+    '2026-03-06T09:15:00Z',
+  )
+  assert.deepEqual(result.record.auditLog.at(-1), {
+    type: 'document-status-change',
+    documentType: 'transcript',
+    fromStatus: 'missing',
+    toStatus: 'received',
+    actor: 'intake@institution.edu',
+    at: '2026-03-06T09:15:00Z',
+  })
+  assert.equal(source.documents.find((item) => item.type === 'transcript').status, 'missing')
+  assert.equal(source.auditLog.length, originalAuditCount)
+})
+
+test('verifyDocument enforces receipt before verification', () => {
+  const source = structuredClone(sampleApplications[1])
+  source.documents.find((item) => item.type === 'transcript').status = 'missing'
+
+  const result = verifyDocument(
+    source,
+    'transcript',
+    'reviewer@institution.edu',
+    '2026-03-06T10:00:00Z',
+  )
+
+  assert.equal(result.verified, false)
+  assert.equal(
+    result.blockerMessages[0],
+    'Transcript must be received before it can be verified.',
+  )
+  assert.equal(source.auditLog.length, 1)
+})
+
+test('operational mutation helpers update checklist, tasks, and holds immutably with explicit audit metadata', () => {
+  const checklistResult = completeChecklistItem(
+    sampleApplications[1],
+    'decision-approved',
+    'reviewer@institution.edu',
+    '2026-03-06T10:05:00Z',
+  )
+  const taskResult = updateTask(
+    sampleApplications[1],
+    'TASK-1102',
+    {
+      status: 'blocked',
+      owner: 'registrar',
+    },
+    'reviewer@institution.edu',
+    '2026-03-06T10:10:00Z',
+  )
+  const holdResult = clearHold(
+    sampleApplications[2],
+    'deposit-cleared',
+    'sfs@institution.edu',
+    '2026-03-06T10:15:00Z',
+  )
+
+  assert.equal(checklistResult.completed, true)
+  assert.equal(
+    checklistResult.record.checklist.find((item) => item.code === 'decision-approved').status,
+    'complete',
+  )
+  assert.deepEqual(checklistResult.record.auditLog.at(-1), {
+    type: 'checklist-status-change',
+    checklistCode: 'decision-approved',
+    fromStatus: 'open',
+    toStatus: 'complete',
+    actor: 'reviewer@institution.edu',
+    at: '2026-03-06T10:05:00Z',
+  })
+  assert.equal(
+    sampleApplications[1].checklist.find((item) => item.code === 'decision-approved').status,
+    'open',
+  )
+
+  assert.equal(taskResult.updated, true)
+  assert.equal(taskResult.record.tasks.find((item) => item.id === 'TASK-1102').status, 'blocked')
+  assert.equal(taskResult.record.tasks.find((item) => item.id === 'TASK-1102').owner, 'registrar')
+  assert.deepEqual(taskResult.record.auditLog.at(-1), {
+    type: 'task-update',
+    taskId: 'TASK-1102',
+    actor: 'reviewer@institution.edu',
+    at: '2026-03-06T10:10:00Z',
+    changes: {
+      status: {
+        from: 'open',
+        to: 'blocked',
+      },
+      owner: {
+        from: 'admissions-review',
+        to: 'registrar',
+      },
+    },
+  })
+  assert.equal(sampleApplications[1].tasks.find((item) => item.id === 'TASK-1102').status, 'open')
+
+  assert.equal(holdResult.cleared, true)
+  assert.equal(holdResult.record.holds.find((item) => item.code === 'deposit-cleared').status, 'cleared')
+  assert.deepEqual(holdResult.record.auditLog.at(-1), {
+    type: 'hold-status-change',
+    holdCode: 'deposit-cleared',
+    fromStatus: 'active',
+    toStatus: 'cleared',
+    actor: 'sfs@institution.edu',
+    at: '2026-03-06T10:15:00Z',
+  })
+  assert.equal(sampleApplications[2].holds.find((item) => item.code === 'deposit-cleared').status, 'active')
+})
+
+test('records with typed workflow audit entries remain valid', () => {
+  const verified = verifyDocument(
+    sampleApplications[1],
+    'transcript',
+    'reviewer@institution.edu',
+    '2026-03-06T10:00:00Z',
+  )
+  const completed = completeChecklistItem(
+    verified.record,
+    'decision-approved',
+    'reviewer@institution.edu',
+    '2026-03-06T10:05:00Z',
+  )
+  const updatedTask = updateTask(
+    completed.record,
+    'TASK-1102',
+    { status: 'blocked' },
+    'reviewer@institution.edu',
+    '2026-03-06T10:10:00Z',
+  )
+  const clearedHold = clearHold(
+    updatedTask.record,
+    'residency-exception',
+    'reviewer@institution.edu',
+    '2026-03-06T10:15:00Z',
+  )
+
+  const validation = validateApplicationRecord(clearedHold.record)
+
+  assert.equal(validation.valid, true)
+  assert.deepEqual(validation.errors, [])
 })
 
 test('dataset validation catches duplicate application ids', () => {
