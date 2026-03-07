@@ -1,0 +1,146 @@
+# SIS/OPEN
+
+AI-native open-source higher-ed admissions and enrollment operating system.
+
+This repo is now oriented around a specific wedge: mid-market colleges and universities that need a better admissions-to-enrollment system before they are ready to replace the entire Ellucian or Workday-class stack.
+
+## Product thesis
+
+- Start with admissions-to-enrollment, not the full SIS.
+- Beat incumbents on operator UX, applicant completion, and clerical automation.
+- Keep AI constrained to auditable copilot behavior with human approval.
+- Use stable data contracts so the wedge can expand into advising, registrar, and the broader SIS later.
+
+More detail:
+- [Product strategy](./docs/product-strategy.md)
+- [Codex and tmux operating model](./docs/codex-ops.md)
+
+## Current prototype
+
+The React app now presents:
+
+- `Applicant Portal`: the student-facing flow from submission through enrollment activation
+- `Admissions Cockpit`: the staff-facing queue, review, routing, and approval surface
+- `AI guardrails`: source-linked outputs, human approval, fallback queues, and auditability
+- `Builder loop`: the tmux plus long-running Codex operating model used to scale work
+
+## Local development
+
+```bash
+npm install
+npm run dev
+```
+
+Other useful commands:
+
+```bash
+npm run lint
+npm run build
+npm run codex:orchestrator
+npm run codex:tmux
+```
+
+## Repo layout
+
+```text
+.
+├── .codex/
+│   ├── briefs/
+│   └── runs/
+├── docs/
+├── scripts/codex/
+└── src/
+```
+
+- `.codex/briefs/` stores reusable worker briefs.
+- `.codex/runs/` stores unattended worker logs and final summaries.
+- `scripts/codex/` contains helper scripts for orchestrator, workers, worktrees, and tmux bootstrapping.
+- `src/` contains the higher-ed admissions product prototype.
+
+## Unattended Codex workflow
+
+The intended operating model is:
+
+1. Keep one attended orchestrator in the main repo.
+2. Create one Git worktree per unattended worker.
+3. Give each worker a bounded brief.
+4. Let workers code in isolation.
+5. Review and promote changes manually.
+
+Important: `git worktree` requires at least one commit on `main`. This repo is initialized as Git, but if `HEAD` does not exist yet, create the first commit before using `prepare-worktree.sh`.
+
+### Orchestrator
+
+```bash
+./scripts/codex/start-orchestrator.sh
+```
+
+This starts an interactive Codex session in `/home/el/PLAYS/SIS` with:
+
+- `workspace-write` sandbox
+- live web search enabled
+- inline terminal mode for better tmux behavior
+- human approval available for attended use
+
+### tmux bootstrap
+
+```bash
+./scripts/codex/bootstrap-tmux.sh
+```
+
+This creates a `tmux` session with:
+
+- `control`
+- `ui`
+- `platform`
+- `domain`
+- `review`
+
+The `control` window launches the orchestrator automatically.
+
+### Create a worker worktree
+
+```bash
+./scripts/codex/prepare-worktree.sh --branch admissions-ui
+```
+
+Default target path:
+
+```text
+/home/el/PLAYS/SIS-wt-admissions-ui
+```
+
+### Launch an unattended worker
+
+```bash
+./scripts/codex/run-worker.sh \
+  --task admissions-ui \
+  --worktree /home/el/PLAYS/SIS-wt-admissions-ui \
+  --brief .codex/briefs/TEMPLATE.md \
+  --search
+```
+
+The worker command it wraps is:
+
+```bash
+codex --config sandbox_workspace_write.network_access=true -a never exec \
+  --sandbox workspace-write \
+  -C "$WORKTREE" \
+  --json \
+  -o "$RUN_DIR/final.md" \
+  -
+```
+
+This is deliberate:
+
+- `-a never` is the unattended mode
+- `--sandbox workspace-write` keeps the worker scoped
+- `--json` and `-o` preserve artifacts for review
+- `--search` is optional and should be used only when the task needs external truth
+
+## Next implementation targets
+
+- Break the prototype into real route-level screens.
+- Introduce typed domain models for person, application, document, checklist item, task, and enrollment activation.
+- Add a backend and persistence layer for the admissions wedge.
+- Add coexistence sync points for incumbent SIS and ERP systems.
