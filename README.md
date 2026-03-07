@@ -38,6 +38,7 @@ npm run lint
 npm run build
 npm run codex:orchestrator
 npm run codex:tmux
+npm run codex:swarm
 ```
 
 ## Repo layout
@@ -98,6 +99,20 @@ This creates a `tmux` session with:
 
 The `control` window launches the orchestrator automatically.
 
+### Launch the default implementation swarm
+
+```bash
+./scripts/codex/launch-implementation-swarm.sh
+```
+
+This prepares three worker worktrees and starts unattended Codex runs in:
+
+- `ui`
+- `domain`
+- `platform`
+
+Each worker writes artifacts to `.codex/runs/` for later review.
+
 ### Create a worker worktree
 
 ```bash
@@ -137,6 +152,18 @@ This is deliberate:
 - `--sandbox workspace-write` keeps the worker scoped
 - `--json` and `-o` preserve artifacts for review
 - `--search` is optional and should be used only when the task needs external truth
+
+## GitLab status
+
+The local repo is initialized and committed on `main`, but no GitLab remote exists yet in this environment.
+
+Current blocker:
+
+- no GitLab CLI
+- no GitLab API token in environment
+- no loaded SSH identity for GitLab
+
+Once credentials are available, the repo is ready to add `origin` and push immediately.
 
 ## Next implementation targets
 

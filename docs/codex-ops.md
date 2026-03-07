@@ -91,6 +91,19 @@ Optional:
 
 - add `--search` when the worker needs live web access
 
+### Launch the default implementation swarm
+
+```bash
+./scripts/codex/launch-implementation-swarm.sh
+```
+
+This script:
+
+- ensures the tmux session exists
+- creates three worker worktrees if needed
+- launches unattended workers in the `ui`, `domain`, and `platform` windows
+- leaves the `control` and `review` windows available for orchestration and inspection
+
 ## Why the worker command avoids `--full-auto`
 
 For unattended workers, the important requirement is deterministic no-human approval mode.

@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "codex:orchestrator": "./scripts/codex/start-orchestrator.sh",
-    "codex:tmux": "./scripts/codex/bootstrap-tmux.sh"
+    "codex:tmux": "./scripts/codex/bootstrap-tmux.sh",
+    "codex:swarm": "./scripts/codex/launch-implementation-swarm.sh"
   },
   "dependencies": {
     "react": "^19.2.0",
