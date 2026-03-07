@@ -1,13 +1,34 @@
 import { useEffect, useState } from 'react'
 import { createAdmissionsApi } from '../api/admissionsApi.js'
 
+const selectionKeys = ['applicantId', 'reviewId', 'activationId']
+
+function normalizeSelection(selection) {
+  return selectionKeys.reduce((nextSelection, key) => {
+    if (typeof selection?.[key] === 'string' && selection[key].length > 0) {
+      nextSelection[key] = selection[key]
+    }
+
+    return nextSelection
+  }, {})
+}
+
+function mergeSelection(currentSelection, nextSelection) {
+  return {
+    ...normalizeSelection(currentSelection),
+    ...normalizeSelection(nextSelection),
+  }
+}
+
 function createState() {
   return {
-    loading: true,
-    refreshing: false,
+    action: null,
     data: null,
     error: null,
-    action: null,
+    lastUpdatedAt: null,
+    loading: true,
+    refreshing: false,
+    selection: {},
   }
 }
 
@@ -44,9 +65,9 @@ async function requestWorkbenchSnapshot(api, selection) {
 
 async function requestStageAdvance(api, payload) {
   const response = await api.handle({
+    body: payload,
     method: 'POST',
     url: '/api/admissions/actions/stage-advance',
-    body: payload,
   })
 
   if (!response.ok || response.body?.ok !== true) {
@@ -66,9 +87,9 @@ export function useAdmissionsWorkbench() {
     async function loadInitialSnapshot() {
       setState((current) => ({
         ...current,
+        error: null,
         loading: true,
         refreshing: false,
-        error: null,
       }))
 
       try {
@@ -80,10 +101,12 @@ export function useAdmissionsWorkbench() {
 
         setState((current) => ({
           ...current,
-          loading: false,
-          refreshing: false,
           data,
           error: null,
+          lastUpdatedAt: new Date().toISOString(),
+          loading: false,
+          refreshing: false,
+          selection: normalizeSelection(data.selection),
         }))
       } catch (error) {
         if (cancelled) {
@@ -92,9 +115,9 @@ export function useAdmissionsWorkbench() {
 
         setState((current) => ({
           ...current,
+          error,
           loading: false,
           refreshing: false,
-          error,
         }))
       }
     }
@@ -106,32 +129,38 @@ export function useAdmissionsWorkbench() {
     }
   }, [api])
 
-  async function reload(selection) {
+  async function reload(nextSelection) {
+    const resolvedSelection = mergeSelection(state.selection, nextSelection)
+
     setState((current) => ({
       ...current,
+      action: null,
+      error: null,
       loading: current.data === null,
       refreshing: current.data !== null,
-      error: null,
+      selection: resolvedSelection,
     }))
 
     try {
-      const data = await requestWorkbenchSnapshot(api, selection)
+      const data = await requestWorkbenchSnapshot(api, resolvedSelection)
 
       setState((current) => ({
         ...current,
-        loading: false,
-        refreshing: false,
         data,
         error: null,
+        lastUpdatedAt: new Date().toISOString(),
+        loading: false,
+        refreshing: false,
+        selection: normalizeSelection(data.selection),
       }))
 
       return { ok: true, data }
     } catch (error) {
       setState((current) => ({
         ...current,
+        error,
         loading: false,
         refreshing: false,
-        error,
       }))
 
       return { ok: false, error }
@@ -139,38 +168,43 @@ export function useAdmissionsWorkbench() {
   }
 
   async function advanceStage({
+    at = '2026-03-07T18:30:00Z',
+    actor = 'registrar@institution.edu',
     id,
     targetStage,
-    actor = 'registrar@institution.edu',
-    at = '2026-03-07T18:30:00Z',
   }) {
+    const resolvedSelection = mergeSelection(state.selection, state.data?.selection)
+
     setState((current) => ({
       ...current,
       action: {
-        status: 'pending',
         message: 'Advancing the admissions record through the service boundary.',
+        status: 'pending',
       },
+      error: null,
     }))
 
     try {
       const result = await requestStageAdvance(api, {
-        id,
-        targetStage,
         actor,
         at,
+        id,
+        targetStage,
       })
-      const snapshot = await requestWorkbenchSnapshot(api)
+      const snapshot = await requestWorkbenchSnapshot(api, resolvedSelection)
 
       setState((current) => ({
         ...current,
+        action: {
+          message: `Moved ${result.record.student.firstName} ${result.record.student.lastName} to ${result.action.toStage}.`,
+          status: 'success',
+        },
         data: snapshot,
         error: null,
+        lastUpdatedAt: new Date().toISOString(),
         loading: false,
         refreshing: false,
-        action: {
-          status: 'success',
-          message: `Moved ${result.record.student.firstName} ${result.record.student.lastName} to ${result.action.toStage}.`,
-        },
+        selection: normalizeSelection(snapshot.selection),
       }))
 
       return { ok: true, data: result }
@@ -178,8 +212,8 @@ export function useAdmissionsWorkbench() {
       setState((current) => ({
         ...current,
         action: {
-          status: 'error',
           message: error.message,
+          status: 'error',
         },
       }))
 
@@ -187,9 +221,17 @@ export function useAdmissionsWorkbench() {
     }
   }
 
+  function clearAction() {
+    setState((current) => ({
+      ...current,
+      action: null,
+    }))
+  }
+
   return {
     ...state,
     advanceStage,
+    clearAction,
     reload,
   }
 }
