@@ -1,10 +1,10 @@
 # Worker Brief
 
 ## Objective
-- Build on the new admissions API seam with lightweight JSON management utilities and additive handler support that stays framework-agnostic.
+- Build on the admissions API seam with framework-agnostic command endpoints for operational record editing and lightweight concurrency-safe JSON handling.
 
 ## Why It Matters
-- The service and API seams now exist. The next step is to make them more operational with JSON import/export/reset utilities and cleaner handler helpers without pulling in a server framework too early.
+- The service and API seams now expose reads, stage advancement, and dataset management. The next step is to support real operator edits and keep the JSON-backed path safe enough for multi-step local workflows.
 
 ## Allowed Paths
 - `docs/`
@@ -23,8 +23,8 @@
 - `package-lock.json`
 
 ## Required Deliverables
-- Add lightweight JSON management helpers such as export, seed, reset, or snapshot utilities if they fit cleanly.
-- Improve or extend thin API handler helpers on top of the admissions application service where that supports future UI or automation work.
+- Add or extend service/API command handlers for operational record edits that already fit the merged domain model.
+- Improve JSON-backed safety where it cleanly helps local or pilot multi-step flows, such as version metadata or safer snapshot handling.
 - Keep the implementation framework-agnostic; do not introduce a server framework.
 - Document how UI or future API handlers should consume the new layer.
 - Avoid speculative enterprise complexity that is not yet implementable.

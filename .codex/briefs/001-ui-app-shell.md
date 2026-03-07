@@ -1,10 +1,10 @@
 # Worker Brief
 
 ## Objective
-- Simplify and harden the current route-aware applicant and admissions shell now that it already consumes the local API/workbench seam.
+- Add minimal, production-credible operational editing interactions to the simplified workbench shell using the existing API/workbench seam.
 
 ## Why It Matters
-- The UI is now backed by a real application/API seam. The next step is to reduce visual noise, tighten task flows, and add small but real operator interactions without falling back to domain-level imports.
+- The shell is now calmer and route-aware, but it is still mostly read-only. The next step is to let staff resolve a few high-value workflow items directly from the workbench without reintroducing domain-level imports or UI sprawl.
 
 ## Allowed Paths
 - `src/App.jsx`
@@ -25,10 +25,10 @@
 - `test/`
 
 ## Required Deliverables
-- Keep the interface cleaner, more minimal, and more professional on desktop and mobile.
-- Simplify copy, reduce dashboard-style clutter, and make the main actions easier to understand.
-- Add or refine UI interactions only through the existing workbench/API seam; do not reintroduce direct domain imports.
-- Improve loading, empty, error, and post-action feedback where the current shell still feels static.
+- Keep the interface clean, minimal, and professional on desktop and mobile.
+- Add a small set of real editing actions in the applicant/admissions flows only through the existing hook/API seam.
+- Prefer actions like document verification, checklist completion, task follow-through, or hold clearance over broader UI expansion.
+- Preserve strong loading, empty, error, and post-action feedback.
 - Preserve the current theme system and avoid adding visual complexity.
 
 ## Validation
@@ -36,7 +36,7 @@
 
 ## Stop Conditions
 - Stop if the task requires changing the admissions domain contracts under `src/domain/`.
-- Stop if the task requires persistence or API changes outside the existing UI seam.
+- Stop if the task requires new persistence or API contracts that do not already exist on `main`.
 - Stop if the repo state conflicts with the brief.
 
 ## Final Report
