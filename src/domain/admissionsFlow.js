@@ -144,6 +144,353 @@ function stageReached(record, stage) {
   return getStageIndex(record.stage) >= getStageIndex(stage)
 }
 
+function dedupeMessages(messages) {
+  return [...new Set(messages)]
+}
+
+function isDirectStageTransition(fromStage, toStage) {
+  return stageTransitions[fromStage]?.includes(toStage) ?? false
+}
+
+function getAuditStageChanges(record) {
+  return asArray(record.auditLog).filter((entry) => entry.type === 'stage-change')
+}
+
+function getRequiredChecklistCodesForStage(stage) {
+  const stageIndex = getStageIndex(stage)
+
+  if (stageIndex === undefined) {
+    return []
+  }
+
+  const checklistCodes = []
+
+  if (stageIndex >= getStageIndex('review')) {
+    checklistCodes.push('application-complete')
+  }
+
+  if (stageIndex >= getStageIndex('admitted')) {
+    checklistCodes.push('decision-approved')
+  }
+
+  if (stageIndex >= getStageIndex('activated')) {
+    checklistCodes.push('orientation-booked', 'credential-activation')
+  }
+
+  return checklistCodes
+}
+
+function getRequiredIntegrationKeysForStage(stage) {
+  const stageIndex = getStageIndex(stage)
+
+  if (stageIndex === undefined) {
+    return []
+  }
+
+  const integrationKeys = []
+
+  if (stageIndex >= getStageIndex('deposit-paid')) {
+    integrationKeys.push('billing')
+  }
+
+  if (stageIndex >= getStageIndex('activated')) {
+    integrationKeys.push('sisSync', 'identityProvisioning')
+  }
+
+  return integrationKeys
+}
+
+function buildCurrentStageRequirements(record) {
+  const stageIndex = getStageIndex(record.stage)
+  const requiredDocuments = requiredDocumentTypes.map((type) => ({
+    type,
+    status: getDocument(record, type)?.status ?? 'missing',
+  }))
+
+  return {
+    stage: record.stage,
+    knownStage: stageIndex !== undefined,
+    missingRequiredDocuments:
+      stageIndex !== undefined && stageIndex >= getStageIndex('review')
+        ? requiredDocuments
+            .filter((document) => document.status === 'missing')
+            .map((document) => document.type)
+        : [],
+    unverifiedRequiredDocuments:
+      stageIndex !== undefined && stageIndex >= getStageIndex('admitted')
+        ? requiredDocuments
+            .filter((document) => document.status !== 'verified')
+            .map((document) => document.type)
+        : [],
+    rejectedRequiredDocuments:
+      stageIndex !== undefined && stageIndex >= getStageIndex('admitted')
+        ? requiredDocuments
+            .filter((document) => document.status === 'rejected')
+            .map((document) => document.type)
+        : [],
+    incompleteChecklistCodes: getRequiredChecklistCodesForStage(record.stage).filter(
+      (code) => !hasCompletedChecklist(record, code),
+    ),
+    activeHoldCodes: asArray(record.holds)
+      .filter((hold) => hold.status === 'active')
+      .map((hold) => hold.code),
+    unclearedHoldCodes:
+      stageIndex !== undefined &&
+      stageIndex >= getStageIndex('deposit-paid') &&
+      !hasClearedHold(record, 'deposit-cleared')
+        ? ['deposit-cleared']
+        : [],
+    pendingCriticalIntegrations: getRequiredIntegrationKeysForStage(record.stage).filter(
+      (key) => getIntegrationStatus(record, key) !== 'complete',
+    ),
+    openTaskIds: asArray(record.tasks)
+      .filter((task) => task.status !== 'complete')
+      .map((task) => task.id),
+    blockedTaskIds: asArray(record.tasks)
+      .filter((task) => task.status === 'blocked')
+      .map((task) => task.id),
+    requiresHumanReview:
+      stageIndex !== undefined && stageIndex >= getStageIndex('admitted')
+        ? !hasApprovedAiReview(record)
+        : false,
+    missingApprovedAdmitDecision:
+      stageIndex !== undefined && stageIndex >= getStageIndex('admitted')
+        ? !hasApprovedAdmitDecision(record)
+        : false,
+  }
+}
+
+function buildAuditIntegrityBlockers(record) {
+  const blockers = []
+  const stageChanges = getAuditStageChanges(record)
+
+  stageChanges.forEach((entry, index) => {
+    const previousEntry = stageChanges[index - 1]
+    const stagesKnown =
+      applicationStages.includes(entry.from) && applicationStages.includes(entry.to)
+
+    if (stagesKnown && !isDirectStageTransition(entry.from, entry.to)) {
+      blockers.push(
+        makeBlocker(
+          'audit',
+          'non-sequential-transition',
+          `Audit log transition from ${entry.from} to ${entry.to} must follow direct stage progression.`,
+          'critical',
+        ),
+      )
+    }
+
+    if (!previousEntry) {
+      return
+    }
+
+    const previousStagesKnown =
+      applicationStages.includes(previousEntry.from) && applicationStages.includes(previousEntry.to)
+
+    if (stagesKnown && previousStagesKnown && previousEntry.to !== entry.from) {
+      blockers.push(
+        makeBlocker(
+          'audit',
+          'disconnected-history',
+          'Audit log stage changes must form a continuous lifecycle chain.',
+          'critical',
+        ),
+      )
+    }
+
+    if (isIsoDate(previousEntry.at) && isIsoDate(entry.at) && Date.parse(previousEntry.at) > Date.parse(entry.at)) {
+      blockers.push(
+        makeBlocker(
+          'audit',
+          'out-of-order-timestamp',
+          'Audit log timestamps must be chronological.',
+          'critical',
+        ),
+      )
+    }
+  })
+
+  if (stageReached(record, 'review')) {
+    if (stageChanges.length === 0) {
+      blockers.push(
+        makeBlocker(
+          'audit',
+          'missing-current-stage-entry',
+          'Records at review or later must include a stage-change audit entry for the current stage.',
+          'critical',
+        ),
+      )
+    } else if (stageChanges.at(-1)?.to !== record.stage) {
+      blockers.push(
+        makeBlocker(
+          'audit',
+          'current-stage-mismatch',
+          'Latest stage-change audit entry must match the current record stage.',
+          'critical',
+        ),
+      )
+    }
+  }
+
+  return blockers
+}
+
+function buildCurrentStageIntegrityBlockers(record, requirements = buildCurrentStageRequirements(record)) {
+  if (!requirements.knownStage) {
+    return [
+      makeBlocker(
+        'stage',
+        'unknown-current-stage',
+        `Current stage "${record.stage}" is invalid for integrity evaluation.`,
+        'critical',
+      ),
+    ]
+  }
+
+  const blockers = []
+
+  if (stageReached(record, 'review') && requirements.incompleteChecklistCodes.includes('application-complete')) {
+    blockers.push(
+      makeBlocker(
+        'checklist',
+        'application-complete',
+        'Application Complete must be finished once a record reaches review or later.',
+        'critical',
+      ),
+    )
+  }
+
+  if (record.stage === 'review') {
+    requirements.missingRequiredDocuments.forEach((type) => {
+      blockers.push(
+        makeBlocker(
+          'document',
+          type,
+          `${toSentence(type)} must be received once a record reaches review or later.`,
+          'critical',
+        ),
+      )
+    })
+  }
+
+  if (stageReached(record, 'admitted')) {
+    if (requirements.incompleteChecklistCodes.includes('decision-approved')) {
+      blockers.push(
+        makeBlocker(
+          'checklist',
+          'decision-approved',
+          'Decision Approved must be complete once a record reaches admitted or later.',
+          'critical',
+        ),
+      )
+    }
+
+    requirements.unverifiedRequiredDocuments.forEach((type) => {
+      blockers.push(
+        makeBlocker(
+          'document',
+          type,
+          `${toSentence(type)} must remain verified once a record reaches admitted or later.`,
+          'critical',
+        ),
+      )
+    })
+
+    if (requirements.requiresHumanReview) {
+      blockers.push(
+        makeBlocker(
+          'ai-review',
+          'human-approval',
+          'AI extraction and summary must remain human-approved once a record reaches admitted or later.',
+          'critical',
+        ),
+      )
+    }
+
+    if (requirements.missingApprovedAdmitDecision) {
+      blockers.push(
+        makeBlocker(
+          'decision',
+          'admit-decision',
+          'An admit decision must exist once a record reaches admitted or later.',
+          'critical',
+        ),
+      )
+    }
+  }
+
+  if (stageReached(record, 'deposit-paid')) {
+    if (requirements.unclearedHoldCodes.includes('deposit-cleared')) {
+      blockers.push(
+        makeBlocker(
+          'hold',
+          'deposit-cleared',
+          'Seat deposit must be cleared once a record reaches deposit paid or later.',
+          'critical',
+        ),
+      )
+    }
+
+    if (requirements.pendingCriticalIntegrations.includes('billing')) {
+      blockers.push(
+        makeBlocker(
+          'integration',
+          'billing',
+          'Billing integration must be complete once a record reaches deposit paid or later.',
+          'critical',
+        ),
+      )
+    }
+  }
+
+  if (stageReached(record, 'activated')) {
+    if (requirements.incompleteChecklistCodes.includes('orientation-booked')) {
+      blockers.push(
+        makeBlocker(
+          'checklist',
+          'orientation-booked',
+          'Activated records must have Orientation Booked complete.',
+          'critical',
+        ),
+      )
+    }
+
+    if (requirements.incompleteChecklistCodes.includes('credential-activation')) {
+      blockers.push(
+        makeBlocker(
+          'checklist',
+          'credential-activation',
+          'Activated records must have Credential Activation complete.',
+          'critical',
+        ),
+      )
+    }
+
+    if (requirements.activeHoldCodes.length > 0) {
+      blockers.push(
+        makeBlocker('hold', 'active-hold', 'Activated records cannot contain active holds.', 'critical'),
+      )
+    }
+
+    ;['sisSync', 'identityProvisioning'].forEach((key) => {
+      if (requirements.pendingCriticalIntegrations.includes(key)) {
+        blockers.push(
+          makeBlocker(
+            'integration',
+            key,
+            `Activated records require ${key} to be complete.`,
+            'critical',
+          ),
+        )
+      }
+    })
+  }
+
+  blockers.push(...buildAuditIntegrityBlockers(record))
+
+  return dedupeBlockers(blockers)
+}
+
 function buildStageSequenceBlocker(record, targetStage) {
   const currentIndex = getStageIndex(record.stage)
   const targetIndex = getStageIndex(targetStage)
@@ -539,7 +886,7 @@ export const sampleApplications = Object.freeze([
     documents: [
       { type: 'transcript', status: 'received', required: true, updatedAt: '2026-02-26T12:20:00Z' },
       { type: 'residency-proof', status: 'verified', required: true, updatedAt: '2026-02-27T10:00:00Z' },
-      { type: 'immunization-record', status: 'missing', required: true, updatedAt: '2026-02-26T12:20:00Z' },
+      { type: 'immunization-record', status: 'received', required: true, updatedAt: '2026-02-26T12:20:00Z' },
     ],
     checklist: [
       { code: 'application-complete', status: 'complete', dueAt: '2026-02-27T23:59:00Z' },
@@ -866,46 +1213,19 @@ export function validateApplicationRecord(record) {
     }
   })
 
-  if (stageReached(record, 'review') && !hasCompletedChecklist(record, 'application-complete')) {
-    errors.push('Application Complete must be finished once a record reaches review or later.')
-  }
-
-  if (stageReached(record, 'admitted') && !hasApprovedAdmitDecision(record)) {
-    errors.push('An admit decision must exist once a record reaches admitted or later.')
-  }
-
-  if (stageReached(record, 'deposit-paid') && !hasClearedHold(record, 'deposit-cleared')) {
-    errors.push('Seat deposit must be cleared once a record reaches deposit paid or later.')
-  }
-
-  if (record.stage === 'activated') {
-    if (!allRequiredDocumentsVerified(record)) {
-      errors.push('Activated records must have all required documents verified.')
-    }
-
-    if (!hasCompletedChecklist(record, 'orientation-booked')) {
-      errors.push('Activated records must have Orientation Booked complete.')
-    }
-
-    if (!hasCompletedChecklist(record, 'credential-activation')) {
-      errors.push('Activated records must have Credential Activation complete.')
-    }
-
-    if (hasActiveHold(record)) {
-      errors.push('Activated records cannot contain active holds.')
-    }
-
-    ;['sisSync', 'identityProvisioning'].forEach((key) => {
-      if (getIntegrationStatus(record, key) !== 'complete') {
-        errors.push(`Activated records require ${key} to be complete.`)
-      }
+  if (applicationStages.includes(record.stage)) {
+    buildCurrentStageIntegrityBlockers(record).forEach((blocker) => {
+      errors.push(blocker.label)
     })
   }
 
+  const dedupedErrors = dedupeMessages(errors)
+  const dedupedWarnings = dedupeMessages(warnings)
+
   return {
-    valid: errors.length === 0,
-    errors,
-    warnings,
+    valid: dedupedErrors.length === 0,
+    errors: dedupedErrors,
+    warnings: dedupedWarnings,
   }
 }
 
@@ -943,6 +1263,23 @@ export function validateApplicationSet(records) {
     valid: errors.length === 0,
     errors,
     warnings,
+  }
+}
+
+export function selectCurrentStageRequirements(record) {
+  return buildCurrentStageRequirements(record)
+}
+
+export function evaluateCurrentStageIntegrity(record) {
+  const requirements = buildCurrentStageRequirements(record)
+  const blockers = buildCurrentStageIntegrityBlockers(record, requirements)
+
+  return {
+    valid: blockers.length === 0,
+    stage: record.stage,
+    requirements,
+    blockers,
+    blockerMessages: blockers.map((blocker) => blocker.label),
   }
 }
 
@@ -1102,6 +1439,7 @@ export function buildOperationalAlerts(record) {
 
 export function buildFlowReadiness(record) {
   const validation = validateApplicationRecord(record)
+  const currentStageIntegrity = evaluateCurrentStageIntegrity(record)
   const activationGate = canAdvanceToStage(record, 'activated')
   const operationalAlerts = buildOperationalAlerts(record)
   const integrationReady =
@@ -1116,6 +1454,13 @@ export function buildFlowReadiness(record) {
       label: 'Record schema validation',
       status: validation.valid ? 'pass' : 'fail',
       detail: validation.valid ? 'Record passes structural validation.' : validation.errors[0],
+    },
+    {
+      label: 'Current stage integrity',
+      status: currentStageIntegrity.valid ? 'pass' : 'fail',
+      detail: currentStageIntegrity.valid
+        ? `Record satisfies the persisted requirements for ${record.stage}.`
+        : currentStageIntegrity.blockerMessages[0],
     },
     {
       label: 'AI governance',

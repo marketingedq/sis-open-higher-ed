@@ -27,7 +27,8 @@ The admissions record is treated as the durable workflow aggregate for v1:
 - required document coverage and valid document status values
 - required checklist coverage and valid checklist state values
 - valid hold, decision, integration, task, and audit-log structures
-- stage integrity rules, including stricter requirements once a record is already at `review`, `admitted`, `deposit-paid`, or `activated`
+- persisted-stage integrity rules, so records already at `review`, `admitted`, `deposit-paid`, or `activated` must continue to satisfy the requirements that make that state trustworthy
+- audit-chain integrity, including direct forward-only stage changes, chronological timestamps, and a latest audit entry that matches the current stage for records at `review` or later
 
 `validateApplicationSet(records)` adds dataset-level checks, including duplicate application ids.
 
@@ -47,15 +48,24 @@ The result is deterministic gate evaluation for both API writes and operator UX.
 
 The module also exposes:
 
+- `selectCurrentStageRequirements(record)` for stable arrays and booleans that show the current stage's unresolved dependencies without forcing consumers to parse blocker text
+- `evaluateCurrentStageIntegrity(record)` for drift detection on persisted records, including audit-chain mismatches
 - `buildFlowReadiness(record)` for gate-by-gate readiness diagnostics
 - `buildOperatorQueue(records)` for deterministic queue prioritization
 - `summarizeApplication(record)` for concise workflow summaries
 - `advanceApplication(record, targetStage, actor, at)` for immutable stage transitions with audit logging
+
+`buildFlowReadiness(record)` now distinguishes between:
+
+- structural validation
+- current-stage integrity
+- next-stage and activation readiness
+- operational follow-through
 
 ## Validation command
 
 Run the backend validation suite with:
 
 ```bash
-node --test test/admissionsFlow.test.js
+npm run validate
 ```

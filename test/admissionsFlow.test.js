@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
   advanceApplication,
+  evaluateCurrentStageIntegrity,
   buildFlowPortfolio,
   buildFlowReadiness,
   buildOperationalAlerts,
@@ -11,6 +12,7 @@ import {
   canTransitionDirectly,
   getBlockingItems,
   sampleApplications,
+  selectCurrentStageRequirements,
   summarizeApplication,
   validateApplicationRecord,
   validateApplicationSet,
@@ -134,9 +136,12 @@ test('operator queue prioritizes the riskiest records first', () => {
 
 test('flow readiness exposes activation gate and operational follow-through', () => {
   const readiness = buildFlowReadiness(sampleApplications[1])
+  const currentStageIntegrity = readiness.find((item) => item.label === 'Current stage integrity')
   const activationGate = readiness.find((item) => item.label === 'Activation gate')
   const followThrough = readiness.find((item) => item.label === 'Operational follow-through')
 
+  assert.equal(Boolean(currentStageIntegrity), true)
+  assert.equal(currentStageIntegrity.status, 'pass')
   assert.equal(Boolean(activationGate), true)
   assert.equal(activationGate.status, 'blocked')
   assert.equal(Boolean(followThrough), true)
@@ -177,6 +182,110 @@ test('activated records must satisfy the activation integrity rules', () => {
   )
   assert.equal(
     validation.errors.includes('Activated records cannot contain active holds.'),
+    true,
+  )
+})
+
+test('current-stage requirements expose stable dependency arrays for persisted records', () => {
+  const driftedDeposit = structuredClone(sampleApplications[0])
+  driftedDeposit.checklist.find((item) => item.code === 'decision-approved').status = 'open'
+  driftedDeposit.integrations.billing = 'pending'
+
+  const requirements = selectCurrentStageRequirements(driftedDeposit)
+
+  assert.equal(requirements.stage, 'deposit-paid')
+  assert.equal(requirements.knownStage, true)
+  assert.deepEqual(requirements.incompleteChecklistCodes, ['decision-approved'])
+  assert.deepEqual(requirements.pendingCriticalIntegrations, ['billing'])
+  assert.deepEqual(requirements.unclearedHoldCodes, [])
+  assert.equal(requirements.missingApprovedAdmitDecision, false)
+})
+
+test('current-stage integrity flags persisted billing drift for deposit-paid records', () => {
+  const driftedDeposit = structuredClone(sampleApplications[0])
+  driftedDeposit.integrations.billing = 'pending'
+
+  const integrity = evaluateCurrentStageIntegrity(driftedDeposit)
+
+  assert.equal(integrity.valid, false)
+  assert.deepEqual(integrity.requirements.pendingCriticalIntegrations, ['billing'])
+  assert.equal(
+    integrity.blockerMessages.includes(
+      'Billing integration must be complete once a record reaches deposit paid or later.',
+    ),
+    true,
+  )
+})
+
+test('validation rejects admitted records that lose decision approval', () => {
+  const invalidAdmitted = structuredClone(sampleApplications[2])
+  invalidAdmitted.checklist.find((item) => item.code === 'decision-approved').status = 'open'
+
+  const validation = validateApplicationRecord(invalidAdmitted)
+
+  assert.equal(validation.valid, false)
+  assert.equal(
+    validation.errors.includes(
+      'Decision Approved must be complete once a record reaches admitted or later.',
+    ),
+    true,
+  )
+})
+
+test('validation rejects deposit-paid records that lose billing confirmation', () => {
+  const invalidDeposit = structuredClone(sampleApplications[0])
+  invalidDeposit.integrations.billing = 'pending'
+
+  const validation = validateApplicationRecord(invalidDeposit)
+
+  assert.equal(validation.valid, false)
+  assert.equal(
+    validation.errors.includes(
+      'Billing integration must be complete once a record reaches deposit paid or later.',
+    ),
+    true,
+  )
+})
+
+test('validation rejects activated records that lose admitted-stage governance', () => {
+  const activatedResult = advanceApplication(
+    sampleApplications[0],
+    'activated',
+    'registrar@institution.edu',
+    '2026-03-05T12:00:00Z',
+  )
+  const invalidActivated = structuredClone(activatedResult.record)
+  invalidActivated.aiReview.humanApproved = false
+
+  const validation = validateApplicationRecord(invalidActivated)
+
+  assert.equal(validation.valid, false)
+  assert.equal(
+    validation.errors.includes(
+      'AI extraction and summary must remain human-approved once a record reaches admitted or later.',
+    ),
+    true,
+  )
+})
+
+test('validation rejects audit trails with skipped transitions and current-stage mismatches', () => {
+  const invalidAudit = structuredClone(sampleApplications[0])
+  invalidAudit.auditLog[1] = {
+    ...invalidAudit.auditLog[1],
+    to: 'activated',
+  }
+
+  const validation = validateApplicationRecord(invalidAudit)
+
+  assert.equal(validation.valid, false)
+  assert.equal(
+    validation.errors.includes(
+      'Audit log transition from admitted to activated must follow direct stage progression.',
+    ),
+    true,
+  )
+  assert.equal(
+    validation.errors.includes('Latest stage-change audit entry must match the current record stage.'),
     true,
   )
 })
