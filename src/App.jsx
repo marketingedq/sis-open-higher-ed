@@ -6,7 +6,10 @@ import {
   experiences,
   guardrails,
   integrationPoints,
+  lifecyclePhases,
+  marketVendors,
   modeOptions,
+  parityRows,
   productRoadmap,
   proofPoints,
 } from './siteContent.js'
@@ -27,8 +30,11 @@ function App() {
           <a className="nav-link" href="#workflows">
             Workflows
           </a>
-          <a className="nav-link" href="#platform">
-            Platform
+          <a className="nav-link" href="#lifecycle">
+            Lifecycle
+          </a>
+          <a className="nav-link" href="#parity">
+            Parity
           </a>
           <a className="nav-link" href="#builder">
             Builder loop
@@ -266,6 +272,121 @@ function App() {
                 <p>{item.text}</p>
               </article>
             ))}
+          </div>
+        </section>
+
+        <section className="section" id="lifecycle">
+          <div className="section-header">
+            <p className="section-kicker">Student lifecycle</p>
+            <h2>Map the full higher-ed lifecycle now, even if the product enters through one wedge.</h2>
+            <p className="section-description">
+              The system has to grow from prospect to alumnus without breaking its data model or
+              workflow logic. The current focus is admissions through activation, but parity with
+              the market eventually requires coverage across the full student journey.
+            </p>
+          </div>
+
+          <div className="lifecycle-grid">
+            {lifecyclePhases.map((phase) => (
+              <article className="lifecycle-card" key={phase.phase}>
+                <div className="lifecycle-head">
+                  <span className="journey-step">{phase.phase}</span>
+                  <span className={`status-pill status-${phase.status.toLowerCase()}`}>
+                    {phase.status}
+                  </span>
+                </div>
+                <h3>{phase.title}</h3>
+                <div className="lifecycle-copy">
+                  <p>
+                    <strong>Student:</strong> {phase.studentMoment}
+                  </p>
+                  <p>
+                    <strong>Institution:</strong> {phase.operatorWork}
+                  </p>
+                  <p>
+                    <strong>Platform:</strong> {phase.platformNeed}
+                  </p>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="section" id="parity">
+          <div className="section-header">
+            <p className="section-kicker">Market parity</p>
+            <h2>Parity means matching current lifecycle coverage while winning on workflow clarity.</h2>
+            <p className="section-description">
+              The leaders already market broad student lifecycle coverage. The near-term strategy
+              is to beat them in admissions-to-enrollment operations while making the expansion path
+              toward registrar, advising, and retention explicit.
+            </p>
+          </div>
+
+          <div className="vendor-grid">
+            {marketVendors.map((vendor) => (
+              <article className="vendor-card" key={vendor.name}>
+                <p className="guardrail-tag">{vendor.name}</p>
+                <h3>{vendor.position}</h3>
+                <p>{vendor.text}</p>
+              </article>
+            ))}
+          </div>
+
+          <div className="parity-panel">
+            <div className="panel-header">
+              <h3>Coverage matrix</h3>
+              <p>
+                Vendor columns reflect currently marketed coverage from official vendor materials.
+                They are not a quality judgment. SIS/OPEN states the intended build sequence.
+              </p>
+            </div>
+
+            <div className="parity-table-wrap">
+              <table className="parity-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Capability</th>
+                    <th scope="col">Lifecycle</th>
+                    <th scope="col">SIS/OPEN</th>
+                    <th scope="col">Ellucian</th>
+                    <th scope="col">Workday</th>
+                    <th scope="col">Anthology</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {parityRows.map((row) => (
+                    <tr key={row.capability}>
+                      <th scope="row">
+                        <div className="parity-cell-title">{row.capability}</div>
+                        <div className="parity-cell-note">{row.note}</div>
+                      </th>
+                      <td>{row.lifecycle}</td>
+                      <td>
+                        <span className={`status-pill status-${row.sisOpen.toLowerCase()}`}>
+                          {row.sisOpen}
+                        </span>
+                      </td>
+                      <td>
+                        <span className={`status-pill status-${row.ellucian.toLowerCase()}`}>
+                          {row.ellucian}
+                        </span>
+                      </td>
+                      <td>
+                        <span className={`status-pill status-${row.workday.toLowerCase()}`}>
+                          {row.workday}
+                        </span>
+                      </td>
+                      <td>
+                        <span className={`status-pill status-${row.anthology.toLowerCase()}`}>
+                          {row.anthology}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </section>
 

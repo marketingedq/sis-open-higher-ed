@@ -13,6 +13,7 @@ This repo is now oriented around a specific wedge: mid-market colleges and unive
 
 More detail:
 - [Product strategy](./docs/product-strategy.md)
+- [Student lifecycle and market parity](./docs/student-lifecycle-parity.md)
 - [Codex and tmux operating model](./docs/codex-ops.md)
 
 ## Current prototype
