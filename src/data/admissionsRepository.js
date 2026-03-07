@@ -1,30 +1,48 @@
 import { sampleApplications } from '../domain/admissionsFlow.js'
-
-function cloneRecord(record) {
-  return structuredClone(record)
-}
-
-function cloneRecords(records) {
-  return records.map((record) => cloneRecord(record))
-}
+import {
+  assertAdmissionsRecordSet,
+  cloneAdmissionsRecord,
+  cloneAdmissionsRecords,
+} from '../lib/admissionsRecordSet.js'
 
 export function createInMemoryAdmissionsRepository(seedRecords = sampleApplications) {
-  const records = new Map(cloneRecords(seedRecords).map((record) => [record.id, record]))
+  const initialRecords = cloneAdmissionsRecords(seedRecords)
+  let records = new Map(initialRecords.map((record) => [record.id, record]))
+
+  function exportCurrentRecords() {
+    return cloneAdmissionsRecords(Array.from(records.values()))
+  }
 
   return {
     async listRecords() {
-      return cloneRecords(Array.from(records.values()))
+      return exportCurrentRecords()
+    },
+
+    async exportRecords() {
+      return exportCurrentRecords()
     },
 
     async getRecord(id) {
       const record = records.get(id)
-      return record ? cloneRecord(record) : null
+      return record ? cloneAdmissionsRecord(record) : null
     },
 
     async saveRecord(record) {
-      const nextRecord = cloneRecord(record)
+      const nextRecord = cloneAdmissionsRecord(record)
       records.set(nextRecord.id, nextRecord)
-      return cloneRecord(nextRecord)
+      return cloneAdmissionsRecord(nextRecord)
+    },
+
+    async replaceRecords(nextRecords) {
+      assertAdmissionsRecordSet(nextRecords)
+
+      records = new Map(cloneAdmissionsRecords(nextRecords).map((record) => [record.id, record]))
+      return exportCurrentRecords()
+    },
+
+    async resetRecords() {
+      records = new Map(cloneAdmissionsRecords(initialRecords).map((record) => [record.id, record]))
+      return exportCurrentRecords()
     },
   }
 }

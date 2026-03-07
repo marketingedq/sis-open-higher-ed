@@ -110,6 +110,14 @@ function createRecordDetail(record) {
   }
 }
 
+function createRecordSetExport(records) {
+  return {
+    items: records,
+    validation: validateApplicationSet(records),
+    portfolio: buildFlowPortfolio(records),
+  }
+}
+
 function buildOpenItems(record) {
   const holds = Array.isArray(record.holds)
     ? record.holds
@@ -325,6 +333,28 @@ function assertRepository(repository) {
   }
 }
 
+function createUnsupportedOperationError(operation) {
+  return createError(
+    'unsupported-operation',
+    `Admissions repository does not support ${operation}.`,
+    {
+      operation,
+    },
+  )
+}
+
+function readImportRecords(payload) {
+  if (Array.isArray(payload)) {
+    return payload
+  }
+
+  if (Array.isArray(payload?.records)) {
+    return payload.records
+  }
+
+  return null
+}
+
 export function createAdmissionsApplicationService({ repository = createSampleAdmissionsRepository() } = {}) {
   assertRepository(repository)
 
@@ -472,6 +502,89 @@ export function createAdmissionsApplicationService({ repository = createSampleAd
           totalRecords: records.length,
           selection: snapshot.selection,
         })
+      })
+    },
+
+    async exportRecords(query = {}) {
+      return runWithRepository(async () => {
+        const { records, filteredRecords } = await listFilteredRecords(query)
+        const exportedRecords = limitItems(filteredRecords, query.limit)
+
+        return createSuccess(createRecordSetExport(exportedRecords), {
+          totalRecords: records.length,
+          matchedRecords: filteredRecords.length,
+          exportedRecords: exportedRecords.length,
+          query,
+        })
+      })
+    },
+
+    async importRecords(payload = {}) {
+      return runWithRepository(async () => {
+        const records = readImportRecords(payload)
+
+        if (!records) {
+          return createError('invalid-request', 'Admissions import requires a records array.', {
+            field: 'records',
+          })
+        }
+
+        const validation = validateApplicationSet(records)
+
+        if (!validation.valid) {
+          return createError(
+            'invalid-record-set',
+            'Admissions import contains invalid admissions records.',
+            {
+              recordCount: records.length,
+              validation,
+            },
+          )
+        }
+
+        if (typeof repository.replaceRecords !== 'function') {
+          return createUnsupportedOperationError('record import')
+        }
+
+        const importedRecords = await repository.replaceRecords(records)
+
+        return createSuccess(
+          {
+            action: {
+              type: 'records-import',
+              recordCount: importedRecords.length,
+            },
+            ...createRecordSetExport(importedRecords),
+          },
+          {
+            totalRecords: importedRecords.length,
+            importedRecords: importedRecords.length,
+          },
+        )
+      })
+    },
+
+    async resetRecords() {
+      return runWithRepository(async () => {
+        if (typeof repository.resetRecords !== 'function') {
+          return createUnsupportedOperationError('record reset')
+        }
+
+        const resetRecords = await repository.resetRecords()
+
+        return createSuccess(
+          {
+            action: {
+              type: 'records-reset',
+              recordCount: resetRecords.length,
+            },
+            ...createRecordSetExport(resetRecords),
+          },
+          {
+            totalRecords: resetRecords.length,
+            resetRecords: resetRecords.length,
+          },
+        )
       })
     },
 

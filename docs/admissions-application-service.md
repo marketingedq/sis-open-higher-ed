@@ -6,6 +6,7 @@ This service layer is the app-facing seam for the admissions wedge. It keeps rea
 
 - `src/data/admissionsRepository.js`: local in-memory repository with the minimal persistence contract the service expects.
 - `src/data/jsonFileAdmissionsRepository.js`: Node-side JSON adapter for durable local state.
+- `src/lib/admissionsRecordSet.js`: lightweight clone and record-set assertion helpers shared by repository adapters.
 - `src/services/admissionsApplicationService.js`: admissions application service that wraps the domain module with query and action methods.
 
 The repository contract is intentionally small:
@@ -15,6 +16,14 @@ The repository contract is intentionally small:
 - `saveRecord(record)`
 
 Any future database adapter or API-side persistence layer only needs to satisfy those three methods.
+
+Repositories can also implement optional management helpers when full-dataset JSON workflows are needed:
+
+- `exportRecords()`
+- `replaceRecords(records)`
+- `resetRecords()`
+
+That optional surface is what powers local JSON import/export/reset flows without forcing the base read/write contract to grow for every adapter.
 
 ## Service methods
 
@@ -49,6 +58,9 @@ Current methods:
 - `getPortfolioSummary(query)`: aggregate counts across the filtered record set.
 - `getQueueView(query)`: operator queue items with risk ranking and optional `riskLevel`, `blockedOnly`, and `limit` filtering.
 - `getWorkbenchSnapshot(selection)`: UI-facing read model for the applicant portal and admissions cockpit, selected by record id or sensible defaults.
+- `exportRecords(query)`: raw JSON-friendly record snapshots plus validation and portfolio metadata for automation, fixtures, or offline review.
+- `importRecords({ records })`: validates a full record array and replaces the active dataset when the repository supports replacement.
+- `resetRecords()`: restores the repository to its original seed snapshot when the repository supports reset.
 - `evaluateStageAdvance({ id, targetStage })`: dry-run of the next stage action with blockers and summary context.
 - `advanceStage({ id, targetStage, actor, at })`: guarded stage advancement that persists only after domain checks pass.
 
@@ -62,6 +74,7 @@ This keeps the architecture lightweight:
 - Workflow logic stays centralized in the domain layer.
 - Persistence can change without rewriting screens.
 - Thin HTTP handlers can be added later without moving business rules into controllers.
+- JSON fixture management can stay close to the same service seam instead of leaking file logic into UI code.
 
 ## Persistence path
 
@@ -93,23 +106,59 @@ if (queueResult.ok) {
 }
 ```
 
-## Thin API handler usage
+For UI work, prefer the app-facing read models:
 
-The repo now includes a thin API-style handler in `src/api/admissionsApi.js`. It parses request state, maps status codes, and delegates straight into the service contract. A future HTTP server can keep that same layering and replace only transport and repository wiring.
+- use `getWorkbenchSnapshot()` for the applicant + admissions cockpit surface
+- use `listRecords()`, `listSummaries()`, or `getQueueView()` for operator screens
+- use `exportRecords()` only when the UI explicitly needs a raw JSON snapshot for download, inspection, or local tooling
+
+## JSON management usage
+
+The management methods are intentionally narrow:
+
+- `exportRecords()` returns plain records, validation, and a portfolio summary
+- `importRecords()` replaces the full dataset only after `validateApplicationSet(...)` passes
+- `resetRecords()` restores the original seed snapshot used to initialize the repository
 
 ```js
-const result = await admissionsService.advanceStage({
-  id: body.id,
-  targetStage: body.targetStage,
-  actor: request.user.email,
-  at: new Date().toISOString(),
-})
+const exportResult = await admissionsService.exportRecords({ stage: 'review' })
 
-if (!result.ok) {
-  return Response.json(result.error, { status: result.error.code === 'not-found' ? 404 : 400 })
+if (exportResult.ok) {
+  const snapshot = exportResult.data.items
+  console.log(snapshot.length)
 }
 
-return Response.json(result.data)
+const resetResult = await admissionsService.resetRecords()
 ```
 
-That keeps validation, queue logic, and stage guardrails centralized while the storage mechanism evolves.
+## Thin API handler usage
+
+The repo now includes a thin API-style transport in `src/api/admissionsApi.js`. It exposes both:
+
+- `createAdmissionsApi({ service })`: one `handle(request)` entrypoint for local app work
+- `createAdmissionsApiHandlers({ service })`: reusable per-route handlers for future HTTP adapters or automation runners
+
+Both layers stay framework-agnostic. They accept plain request-like objects, map status codes, and delegate straight into the service contract.
+
+```js
+const handlers = createAdmissionsApiHandlers({ service: admissionsService })
+
+const response = await handlers.importRecords({
+  request: {
+    method: 'POST',
+    body: {
+      records: incomingRecords,
+    },
+  },
+  url: new URL('/api/admissions/management/import', 'https://sis-open.local'),
+  params: {},
+})
+```
+
+Current management routes are:
+
+- `GET /api/admissions/management/export`
+- `POST /api/admissions/management/import`
+- `POST /api/admissions/management/reset`
+
+That keeps validation, queue logic, stage guardrails, and JSON lifecycle operations centralized while the storage mechanism evolves.

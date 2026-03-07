@@ -1,14 +1,11 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { sampleApplications } from '../domain/admissionsFlow.js'
-
-function cloneRecord(record) {
-  return structuredClone(record)
-}
-
-function cloneRecords(records) {
-  return records.map((record) => cloneRecord(record))
-}
+import {
+  assertAdmissionsRecordSet,
+  cloneAdmissionsRecord,
+  cloneAdmissionsRecords,
+} from '../lib/admissionsRecordSet.js'
 
 async function ensureDirectory(filePath) {
   await mkdir(dirname(filePath), { recursive: true })
@@ -27,9 +24,7 @@ async function readJsonFile(filePath) {
   const contents = await readFile(filePath, 'utf8')
   const parsed = JSON.parse(contents)
 
-  if (!Array.isArray(parsed)) {
-    throw new TypeError('Admissions JSON store must contain an array of records.')
-  }
+  assertAdmissionsRecordSet(parsed)
 
   return parsed
 }
@@ -42,14 +37,15 @@ export function createJsonFileAdmissionsRepository({
     throw new TypeError('filePath is required for the JSON admissions repository.')
   }
 
+  const initialRecords = cloneAdmissionsRecords(seedRecords)
+
   async function loadRecords() {
     try {
       return await readJsonFile(filePath)
     } catch (error) {
       if (error && typeof error === 'object' && error.code === 'ENOENT') {
-        const initialRecords = cloneRecords(seedRecords)
         await writeJsonFile(filePath, initialRecords)
-        return initialRecords
+        return cloneAdmissionsRecords(initialRecords)
       }
 
       throw error
@@ -58,18 +54,22 @@ export function createJsonFileAdmissionsRepository({
 
   return {
     async listRecords() {
-      return cloneRecords(await loadRecords())
+      return cloneAdmissionsRecords(await loadRecords())
+    },
+
+    async exportRecords() {
+      return cloneAdmissionsRecords(await loadRecords())
     },
 
     async getRecord(id) {
       const records = await loadRecords()
       const record = records.find((item) => item.id === id)
-      return record ? cloneRecord(record) : null
+      return record ? cloneAdmissionsRecord(record) : null
     },
 
     async saveRecord(record) {
       const records = await loadRecords()
-      const nextRecord = cloneRecord(record)
+      const nextRecord = cloneAdmissionsRecord(record)
       const index = records.findIndex((item) => item.id === nextRecord.id)
 
       if (index >= 0) {
@@ -79,7 +79,20 @@ export function createJsonFileAdmissionsRepository({
       }
 
       await writeJsonFile(filePath, records)
-      return cloneRecord(nextRecord)
+      return cloneAdmissionsRecord(nextRecord)
+    },
+
+    async replaceRecords(nextRecords) {
+      assertAdmissionsRecordSet(nextRecords)
+
+      const writableRecords = cloneAdmissionsRecords(nextRecords)
+      await writeJsonFile(filePath, writableRecords)
+      return cloneAdmissionsRecords(writableRecords)
+    },
+
+    async resetRecords() {
+      await writeJsonFile(filePath, initialRecords)
+      return cloneAdmissionsRecords(initialRecords)
     },
   }
 }
