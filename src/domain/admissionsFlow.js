@@ -20,6 +20,13 @@ export const integrationStatuses = Object.freeze([
 ])
 export const taskStatuses = Object.freeze(['open', 'in-progress', 'blocked', 'complete'])
 export const priorityLevels = Object.freeze(['standard', 'high', 'urgent'])
+export const auditEntryTypes = Object.freeze([
+  'stage-change',
+  'document-status-change',
+  'checklist-status-change',
+  'hold-status-change',
+  'task-update',
+])
 
 export const requiredDocumentTypes = Object.freeze([
   'transcript',
@@ -95,6 +102,10 @@ function getHold(record, code) {
   return asArray(record.holds).find((hold) => hold.code === code)
 }
 
+function getTask(record, id) {
+  return asArray(record.tasks).find((task) => task.id === id)
+}
+
 function getIntegrationStatus(record, key) {
   return record.integrations?.[key] ?? 'not-started'
 }
@@ -154,6 +165,322 @@ function isDirectStageTransition(fromStage, toStage) {
 
 function getAuditStageChanges(record) {
   return asArray(record.auditLog).filter((entry) => entry.type === 'stage-change')
+}
+
+function getLatestAuditEntry(record, predicate) {
+  const auditLog = asArray(record.auditLog)
+
+  for (let index = auditLog.length - 1; index >= 0; index -= 1) {
+    if (predicate(auditLog[index])) {
+      return auditLog[index]
+    }
+  }
+
+  return null
+}
+
+function getRequiredDocumentRecords(record) {
+  const documents = asArray(record.documents)
+  const existingTypes = new Set(documents.map((document) => document.type))
+  const missingRequiredDocuments = requiredDocumentTypes
+    .filter((type) => !existingTypes.has(type))
+    .map((type) => ({
+      type,
+      status: 'missing',
+      required: true,
+      updatedAt: null,
+      synthetic: true,
+    }))
+
+  return [...documents, ...missingRequiredDocuments]
+}
+
+function getRequiredChecklistItems(record) {
+  const checklist = asArray(record.checklist)
+  const existingCodes = new Set(checklist.map((item) => item.code))
+  const missingChecklistItems = requiredChecklistCodes
+    .filter((code) => !existingCodes.has(code))
+    .map((code) => ({
+      code,
+      status: 'open',
+      dueAt: null,
+      synthetic: true,
+    }))
+
+  return [...checklist, ...missingChecklistItems]
+}
+
+function documentBlocksReachedStage(document, stage) {
+  if (document.required !== true) {
+    return false
+  }
+
+  const stageIndex = getStageIndex(stage)
+
+  if (stageIndex === undefined || stageIndex < getStageIndex('review')) {
+    return false
+  }
+
+  if (stageIndex === getStageIndex('review')) {
+    return document.status === 'missing'
+  }
+
+  return document.status !== 'verified'
+}
+
+function documentBlocksTargetStage(document, stage) {
+  if (document.required !== true) {
+    return false
+  }
+
+  const stageIndex = getStageIndex(stage)
+
+  if (stageIndex === undefined || stageIndex < getStageIndex('review')) {
+    return false
+  }
+
+  if (stageIndex >= getStageIndex('review') && document.status === 'missing') {
+    return true
+  }
+
+  if (stageIndex >= getStageIndex('admitted') && document.status !== 'verified') {
+    return true
+  }
+
+  return false
+}
+
+function checklistBlocksStage(item, stage) {
+  const stageIndex = getStageIndex(stage)
+
+  if (stageIndex === undefined) {
+    return false
+  }
+
+  if (
+    item.code === 'application-complete' &&
+    stageIndex >= getStageIndex('review') &&
+    item.status !== 'complete'
+  ) {
+    return true
+  }
+
+  if (
+    item.code === 'decision-approved' &&
+    stageIndex >= getStageIndex('admitted') &&
+    item.status !== 'complete'
+  ) {
+    return true
+  }
+
+  if (
+    ['orientation-booked', 'credential-activation'].includes(item.code) &&
+    stageIndex >= getStageIndex('activated') &&
+    item.status !== 'complete'
+  ) {
+    return true
+  }
+
+  return false
+}
+
+function holdBlocksReachedStage(hold, stage) {
+  const stageIndex = getStageIndex(stage)
+
+  if (stageIndex === undefined) {
+    return false
+  }
+
+  if (
+    hold.code === 'deposit-cleared' &&
+    stageIndex >= getStageIndex('deposit-paid') &&
+    hold.status !== 'cleared'
+  ) {
+    return true
+  }
+
+  if (stageIndex >= getStageIndex('activated') && hold.status === 'active') {
+    return true
+  }
+
+  return false
+}
+
+function holdBlocksTargetStage(hold, stage) {
+  const stageIndex = getStageIndex(stage)
+
+  if (stageIndex === undefined) {
+    return false
+  }
+
+  if (stageIndex >= getStageIndex('admitted') && hold.status === 'active') {
+    return true
+  }
+
+  if (
+    hold.code === 'deposit-cleared' &&
+    stageIndex >= getStageIndex('deposit-paid') &&
+    hold.status !== 'cleared'
+  ) {
+    return true
+  }
+
+  return false
+}
+
+function buildMutationResult(flag, success, record, blockers = []) {
+  return {
+    [flag]: success,
+    blockers,
+    blockerMessages: blockers.map((blocker) => blocker.label),
+    record,
+  }
+}
+
+function validateMutationContext(record, flag, actor, at, actorMessage, timestampMessage) {
+  if (!isNonEmptyString(actor)) {
+    return buildMutationResult(flag, false, record, [
+      makeBlocker('actor', 'missing-actor', actorMessage),
+    ])
+  }
+
+  if (!isIsoDate(at)) {
+    return buildMutationResult(flag, false, record, [
+      makeBlocker('timestamp', 'invalid-at', timestampMessage),
+    ])
+  }
+
+  return null
+}
+
+function appendAuditEntry(record, entry) {
+  return {
+    ...record,
+    auditLog: [...asArray(record.auditLog), entry],
+  }
+}
+
+function validateAuditEntryContext(entry, index, errors) {
+  if (!isNonEmptyString(entry.actor)) {
+    errors.push(`Audit entry at index ${index} must include an actor.`)
+  }
+
+  if (!isIsoDate(entry.at)) {
+    errors.push(`Audit entry at index ${index} must include a valid timestamp.`)
+  }
+}
+
+function validateStatusChangeAuditEntry(entry, index, errors, key, noun, statuses) {
+  if (!isNonEmptyString(entry[key])) {
+    errors.push(`Audit entry at index ${index} must include ${key}.`)
+  }
+
+  if (!statuses.includes(entry.fromStatus)) {
+    errors.push(
+      `Audit entry at index ${index} has invalid ${noun} fromStatus "${entry.fromStatus}".`,
+    )
+  }
+
+  if (!statuses.includes(entry.toStatus)) {
+    errors.push(`Audit entry at index ${index} has invalid ${noun} toStatus "${entry.toStatus}".`)
+  }
+
+  if (entry.fromStatus === entry.toStatus) {
+    errors.push(`Audit entry at index ${index} must change ${noun} status.`)
+  }
+}
+
+function validateTaskUpdateAuditEntry(entry, index, errors) {
+  if (!isNonEmptyString(entry.taskId)) {
+    errors.push(`Audit entry at index ${index} must include taskId.`)
+  }
+
+  if (!entry.changes || typeof entry.changes !== 'object' || Array.isArray(entry.changes)) {
+    errors.push(`Audit entry at index ${index} must include a changes object.`)
+    return
+  }
+
+  const changeKeys = Object.keys(entry.changes)
+
+  if (changeKeys.length === 0) {
+    errors.push(`Audit entry at index ${index} must include at least one task change.`)
+    return
+  }
+
+  changeKeys.forEach((key) => {
+    const change = entry.changes[key]
+
+    if (!['status', 'owner', 'label'].includes(key)) {
+      errors.push(`Audit entry at index ${index} has unsupported task change "${key}".`)
+      return
+    }
+
+    if (!change || typeof change !== 'object' || Array.isArray(change)) {
+      errors.push(`Audit entry at index ${index} must describe task ${key} changes.`)
+      return
+    }
+
+    if (key === 'status') {
+      if (!taskStatuses.includes(change.from)) {
+        errors.push(`Audit entry at index ${index} has invalid task status from "${change.from}".`)
+      }
+
+      if (!taskStatuses.includes(change.to)) {
+        errors.push(`Audit entry at index ${index} has invalid task status to "${change.to}".`)
+      }
+    } else {
+      if (!isNonEmptyString(change.from) || !isNonEmptyString(change.to)) {
+        errors.push(`Audit entry at index ${index} must include task ${key} from/to values.`)
+      }
+    }
+
+    if (change.from === change.to) {
+      errors.push(`Audit entry at index ${index} must change task ${key}.`)
+    }
+  })
+}
+
+function validateAuditEntry(entry, index, errors) {
+  if (!auditEntryTypes.includes(entry.type)) {
+    errors.push(`Audit entry at index ${index} has unsupported type "${entry.type}".`)
+    return
+  }
+
+  validateAuditEntryContext(entry, index, errors)
+
+  switch (entry.type) {
+    case 'stage-change':
+      if (!applicationStages.includes(entry.from) || !applicationStages.includes(entry.to)) {
+        errors.push(`Audit entry at index ${index} must reference valid application stages.`)
+      }
+      break
+    case 'document-status-change':
+      validateStatusChangeAuditEntry(
+        entry,
+        index,
+        errors,
+        'documentType',
+        'document',
+        documentStatuses,
+      )
+      break
+    case 'checklist-status-change':
+      validateStatusChangeAuditEntry(
+        entry,
+        index,
+        errors,
+        'checklistCode',
+        'checklist',
+        checklistStatuses,
+      )
+      break
+    case 'hold-status-change':
+      validateStatusChangeAuditEntry(entry, index, errors, 'holdCode', 'hold', holdStatuses)
+      break
+    case 'task-update':
+      validateTaskUpdateAuditEntry(entry, index, errors)
+      break
+  }
 }
 
 function getRequiredChecklistCodesForStage(stage) {
@@ -1196,21 +1523,7 @@ export function validateApplicationRecord(record) {
   })
 
   asArray(record.auditLog).forEach((entry, index) => {
-    if (entry.type !== 'stage-change') {
-      errors.push(`Audit entry at index ${index} has unsupported type "${entry.type}".`)
-    }
-
-    if (!applicationStages.includes(entry.from) || !applicationStages.includes(entry.to)) {
-      errors.push(`Audit entry at index ${index} must reference valid application stages.`)
-    }
-
-    if (!isNonEmptyString(entry.actor)) {
-      errors.push(`Audit entry at index ${index} must include an actor.`)
-    }
-
-    if (!isIsoDate(entry.at)) {
-      errors.push(`Audit entry at index ${index} must include a valid timestamp.`)
-    }
+    validateAuditEntry(entry, index, errors)
   })
 
   if (applicationStages.includes(record.stage)) {
@@ -1281,6 +1594,110 @@ export function evaluateCurrentStageIntegrity(record) {
     blockers,
     blockerMessages: blockers.map((blocker) => blocker.label),
   }
+}
+
+export function selectDocumentInteractions(record) {
+  const nextStage = getNextStage(record.stage)
+
+  return getRequiredDocumentRecords(record).map((document) => {
+    const latestAuditEntry = getLatestAuditEntry(
+      record,
+      (entry) => entry.type === 'document-status-change' && entry.documentType === document.type,
+    )
+
+    return {
+      type: document.type,
+      status: document.status,
+      required: document.required === true,
+      updatedAt: document.updatedAt ?? null,
+      synthetic: document.synthetic === true,
+      received: document.status !== 'missing',
+      verified: document.status === 'verified',
+      rejected: document.status === 'rejected',
+      requiresAttention:
+        (document.required === true && document.status !== 'verified') ||
+        document.status === 'received' ||
+        document.status === 'rejected',
+      blocksCurrentStageIntegrity: documentBlocksReachedStage(document, record.stage),
+      blocksNextStage: nextStage ? documentBlocksTargetStage(document, nextStage) : false,
+      blocksActivation: documentBlocksTargetStage(document, 'activated'),
+      lastChangedAt: latestAuditEntry?.at ?? document.updatedAt ?? null,
+      lastChangedBy: latestAuditEntry?.actor ?? null,
+    }
+  })
+}
+
+export function selectChecklistInteractions(record) {
+  const nextStage = getNextStage(record.stage)
+
+  return getRequiredChecklistItems(record).map((item) => {
+    const latestAuditEntry = getLatestAuditEntry(
+      record,
+      (entry) => entry.type === 'checklist-status-change' && entry.checklistCode === item.code,
+    )
+
+    return {
+      code: item.code,
+      status: item.status,
+      dueAt: item.dueAt ?? null,
+      synthetic: item.synthetic === true,
+      complete: item.status === 'complete',
+      requiresAttention: item.status !== 'complete',
+      blocksCurrentStageIntegrity: checklistBlocksStage(item, record.stage),
+      blocksNextStage: nextStage ? checklistBlocksStage(item, nextStage) : false,
+      blocksActivation: checklistBlocksStage(item, 'activated'),
+      lastChangedAt: latestAuditEntry?.at ?? null,
+      lastChangedBy: latestAuditEntry?.actor ?? null,
+    }
+  })
+}
+
+export function selectHoldInteractions(record) {
+  const nextStage = getNextStage(record.stage)
+
+  return asArray(record.holds).map((hold) => {
+    const latestAuditEntry = getLatestAuditEntry(
+      record,
+      (entry) => entry.type === 'hold-status-change' && entry.holdCode === hold.code,
+    )
+
+    return {
+      code: hold.code,
+      status: hold.status,
+      reason: hold.reason,
+      active: hold.status === 'active',
+      cleared: hold.status === 'cleared',
+      requiresAttention: hold.status === 'active',
+      blocksCurrentStageIntegrity: holdBlocksReachedStage(hold, record.stage),
+      blocksNextStage: nextStage ? holdBlocksTargetStage(hold, nextStage) : false,
+      blocksActivation: holdBlocksTargetStage(hold, 'activated'),
+      lastChangedAt: latestAuditEntry?.at ?? null,
+      lastChangedBy: latestAuditEntry?.actor ?? null,
+    }
+  })
+}
+
+export function selectTaskInteractions(record) {
+  return asArray(record.tasks).map((task) => {
+    const latestAuditEntry = getLatestAuditEntry(
+      record,
+      (entry) => entry.type === 'task-update' && entry.taskId === task.id,
+    )
+
+    return {
+      id: task.id,
+      label: task.label,
+      owner: task.owner,
+      status: task.status,
+      complete: task.status === 'complete',
+      blocked: task.status === 'blocked',
+      requiresAttention: task.status !== 'complete',
+      blocksOperationalFollowThrough: task.status !== 'complete',
+      severity: task.status === 'blocked' ? 'high' : task.status === 'complete' ? 'none' : 'medium',
+      lastChangedAt: latestAuditEntry?.at ?? null,
+      lastChangedBy: latestAuditEntry?.actor ?? null,
+    }
+  })
 }
 
 export function getBlockingItems(record, targetStage = 'activated') {
@@ -1391,6 +1808,394 @@ export function advanceApplication(record, targetStage, actor, at = new Date().t
     blockerMessages: [],
     record: nextRecord,
   }
+}
+
+export function receiveDocument(record, documentType, actor, at = new Date().toISOString()) {
+  const invalidContext = validateMutationContext(
+    record,
+    'received',
+    actor,
+    at,
+    'Actor is required for document receipt.',
+    'Document receipt timestamp must be ISO 8601.',
+  )
+
+  if (invalidContext) {
+    return invalidContext
+  }
+
+  if (!isNonEmptyString(documentType)) {
+    return buildMutationResult('received', false, record, [
+      makeBlocker('document', 'missing-document-type', 'Document type is required for receipt.'),
+    ])
+  }
+
+  const document = getDocument(record, documentType)
+
+  if (!document) {
+    return buildMutationResult('received', false, record, [
+      makeBlocker(
+        'document',
+        'unknown-document',
+        `Document ${documentType} does not exist on the record.`,
+      ),
+    ])
+  }
+
+  if (document.status === 'received') {
+    return buildMutationResult('received', false, record, [
+      makeBlocker(
+        'document',
+        'already-received',
+        `${toSentence(documentType)} is already marked as received.`,
+      ),
+    ])
+  }
+
+  if (document.status === 'verified') {
+    return buildMutationResult('received', false, record, [
+      makeBlocker(
+        'document',
+        'already-verified',
+        `${toSentence(documentType)} is already verified.`,
+      ),
+    ])
+  }
+
+  const nextRecord = structuredClone(record)
+  const nextDocument = nextRecord.documents.find((item) => item.type === documentType)
+
+  nextDocument.status = 'received'
+  nextDocument.updatedAt = at
+
+  return buildMutationResult(
+    'received',
+    true,
+    appendAuditEntry(nextRecord, {
+      type: 'document-status-change',
+      documentType,
+      fromStatus: document.status,
+      toStatus: 'received',
+      actor,
+      at,
+    }),
+  )
+}
+
+export function verifyDocument(record, documentType, actor, at = new Date().toISOString()) {
+  const invalidContext = validateMutationContext(
+    record,
+    'verified',
+    actor,
+    at,
+    'Actor is required for document verification.',
+    'Document verification timestamp must be ISO 8601.',
+  )
+
+  if (invalidContext) {
+    return invalidContext
+  }
+
+  if (!isNonEmptyString(documentType)) {
+    return buildMutationResult('verified', false, record, [
+      makeBlocker(
+        'document',
+        'missing-document-type',
+        'Document type is required for verification.',
+      ),
+    ])
+  }
+
+  const document = getDocument(record, documentType)
+
+  if (!document) {
+    return buildMutationResult('verified', false, record, [
+      makeBlocker(
+        'document',
+        'unknown-document',
+        `Document ${documentType} does not exist on the record.`,
+      ),
+    ])
+  }
+
+  if (document.status === 'verified') {
+    return buildMutationResult('verified', false, record, [
+      makeBlocker(
+        'document',
+        'already-verified',
+        `${toSentence(documentType)} is already verified.`,
+      ),
+    ])
+  }
+
+  if (document.status === 'missing') {
+    return buildMutationResult('verified', false, record, [
+      makeBlocker(
+        'document',
+        'document-missing',
+        `${toSentence(documentType)} must be received before it can be verified.`,
+      ),
+    ])
+  }
+
+  if (document.status === 'rejected') {
+    return buildMutationResult('verified', false, record, [
+      makeBlocker(
+        'document',
+        'document-rejected',
+        `${toSentence(documentType)} must be re-received before it can be verified.`,
+      ),
+    ])
+  }
+
+  const nextRecord = structuredClone(record)
+  const nextDocument = nextRecord.documents.find((item) => item.type === documentType)
+
+  nextDocument.status = 'verified'
+  nextDocument.updatedAt = at
+
+  return buildMutationResult(
+    'verified',
+    true,
+    appendAuditEntry(nextRecord, {
+      type: 'document-status-change',
+      documentType,
+      fromStatus: document.status,
+      toStatus: 'verified',
+      actor,
+      at,
+    }),
+  )
+}
+
+export function completeChecklistItem(record, code, actor, at = new Date().toISOString()) {
+  const invalidContext = validateMutationContext(
+    record,
+    'completed',
+    actor,
+    at,
+    'Actor is required for checklist completion.',
+    'Checklist completion timestamp must be ISO 8601.',
+  )
+
+  if (invalidContext) {
+    return invalidContext
+  }
+
+  if (!isNonEmptyString(code)) {
+    return buildMutationResult('completed', false, record, [
+      makeBlocker('checklist', 'missing-checklist-code', 'Checklist code is required for completion.'),
+    ])
+  }
+
+  const checklistItem = getChecklistItem(record, code)
+
+  if (!checklistItem) {
+    return buildMutationResult('completed', false, record, [
+      makeBlocker(
+        'checklist',
+        'unknown-checklist-item',
+        `Checklist item ${code} does not exist on the record.`,
+      ),
+    ])
+  }
+
+  if (checklistItem.status === 'complete') {
+    return buildMutationResult('completed', false, record, [
+      makeBlocker(
+        'checklist',
+        'already-complete',
+        `${toSentence(code)} is already complete.`,
+      ),
+    ])
+  }
+
+  const nextRecord = structuredClone(record)
+  const nextItem = nextRecord.checklist.find((item) => item.code === code)
+
+  nextItem.status = 'complete'
+
+  return buildMutationResult(
+    'completed',
+    true,
+    appendAuditEntry(nextRecord, {
+      type: 'checklist-status-change',
+      checklistCode: code,
+      fromStatus: checklistItem.status,
+      toStatus: 'complete',
+      actor,
+      at,
+    }),
+  )
+}
+
+export function updateTask(record, taskId, updates, actor, at = new Date().toISOString()) {
+  const invalidContext = validateMutationContext(
+    record,
+    'updated',
+    actor,
+    at,
+    'Actor is required for task updates.',
+    'Task update timestamp must be ISO 8601.',
+  )
+
+  if (invalidContext) {
+    return invalidContext
+  }
+
+  if (!isNonEmptyString(taskId)) {
+    return buildMutationResult('updated', false, record, [
+      makeBlocker('task', 'missing-task-id', 'Task id is required for task updates.'),
+    ])
+  }
+
+  if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
+    return buildMutationResult('updated', false, record, [
+      makeBlocker('task', 'invalid-updates', 'Task updates must be provided as an object.'),
+    ])
+  }
+
+  const allowedKeys = ['status', 'owner', 'label']
+  const requestedKeys = Object.keys(updates)
+
+  if (requestedKeys.length === 0) {
+    return buildMutationResult('updated', false, record, [
+      makeBlocker('task', 'empty-updates', 'At least one task field must be provided for updates.'),
+    ])
+  }
+
+  const unsupportedKeys = requestedKeys.filter((key) => !allowedKeys.includes(key))
+
+  if (unsupportedKeys.length > 0) {
+    return buildMutationResult('updated', false, record, [
+      makeBlocker(
+        'task',
+        'unsupported-task-field',
+        `Unsupported task update fields: ${unsupportedKeys.join(', ')}.`,
+      ),
+    ])
+  }
+
+  const task = getTask(record, taskId)
+
+  if (!task) {
+    return buildMutationResult('updated', false, record, [
+      makeBlocker('task', 'unknown-task', `Task ${taskId} does not exist on the record.`),
+    ])
+  }
+
+  if ('status' in updates && !taskStatuses.includes(updates.status)) {
+    return buildMutationResult('updated', false, record, [
+      makeBlocker('task', 'invalid-task-status', `Task ${taskId} has invalid status "${updates.status}".`),
+    ])
+  }
+
+  if ('owner' in updates && !isNonEmptyString(updates.owner)) {
+    return buildMutationResult('updated', false, record, [
+      makeBlocker('task', 'invalid-task-owner', `Task ${taskId} owner must be a non-empty string.`),
+    ])
+  }
+
+  if ('label' in updates && !isNonEmptyString(updates.label)) {
+    return buildMutationResult('updated', false, record, [
+      makeBlocker('task', 'invalid-task-label', `Task ${taskId} label must be a non-empty string.`),
+    ])
+  }
+
+  const changes = {}
+
+  allowedKeys.forEach((key) => {
+    if (!(key in updates) || updates[key] === task[key]) {
+      return
+    }
+
+    changes[key] = {
+      from: task[key],
+      to: updates[key],
+    }
+  })
+
+  if (Object.keys(changes).length === 0) {
+    return buildMutationResult('updated', false, record, [
+      makeBlocker(
+        'task',
+        'no-task-change',
+        `Task ${taskId} already matches the requested values.`,
+      ),
+    ])
+  }
+
+  const nextRecord = structuredClone(record)
+  const nextTask = nextRecord.tasks.find((item) => item.id === taskId)
+
+  Object.entries(changes).forEach(([key, change]) => {
+    nextTask[key] = change.to
+  })
+
+  return buildMutationResult(
+    'updated',
+    true,
+    appendAuditEntry(nextRecord, {
+      type: 'task-update',
+      taskId,
+      actor,
+      at,
+      changes,
+    }),
+  )
+}
+
+export function clearHold(record, code, actor, at = new Date().toISOString()) {
+  const invalidContext = validateMutationContext(
+    record,
+    'cleared',
+    actor,
+    at,
+    'Actor is required for hold clearance.',
+    'Hold clearance timestamp must be ISO 8601.',
+  )
+
+  if (invalidContext) {
+    return invalidContext
+  }
+
+  if (!isNonEmptyString(code)) {
+    return buildMutationResult('cleared', false, record, [
+      makeBlocker('hold', 'missing-hold-code', 'Hold code is required for hold clearance.'),
+    ])
+  }
+
+  const hold = getHold(record, code)
+
+  if (!hold) {
+    return buildMutationResult('cleared', false, record, [
+      makeBlocker('hold', 'unknown-hold', `Hold ${code} does not exist on the record.`),
+    ])
+  }
+
+  if (hold.status === 'cleared') {
+    return buildMutationResult('cleared', false, record, [
+      makeBlocker('hold', 'already-cleared', `${toSentence(code)} is already cleared.`),
+    ])
+  }
+
+  const nextRecord = structuredClone(record)
+  const nextHold = nextRecord.holds.find((item) => item.code === code)
+
+  nextHold.status = 'cleared'
+
+  return buildMutationResult(
+    'cleared',
+    true,
+    appendAuditEntry(nextRecord, {
+      type: 'hold-status-change',
+      holdCode: code,
+      fromStatus: hold.status,
+      toStatus: 'cleared',
+      actor,
+      at,
+    }),
+  )
 }
 
 export function buildOperationalAlerts(record) {
