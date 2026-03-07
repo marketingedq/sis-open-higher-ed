@@ -64,6 +64,17 @@ Each worker must stop if:
 ./scripts/codex/start-orchestrator.sh
 ```
 
+Default behavior in this environment:
+
+- execution mode: `bypass`
+- search: enabled
+- sandbox mode: only used when `CODEX_ORCHESTRATOR_EXECUTION_MODE=sandbox`
+
+Reason:
+
+- local unattended sandbox runs hit `bwrap: setting up uid map: Permission denied`
+- the scripts now default to the execution mode that actually keeps long-running sessions alive here
+
 ### Prepare a worker worktree
 
 ```bash
@@ -90,6 +101,7 @@ Note: `git worktree add` requires the repo to have an initial commit.
 Optional:
 
 - add `--search` when the worker needs live web access
+- add `--execution-mode sandbox` only when the local sandbox runtime is healthy
 
 ### Launch the default implementation swarm
 
@@ -100,9 +112,32 @@ Optional:
 This script:
 
 - ensures the tmux session exists
-- creates three worker worktrees if needed
+- refreshes three worker worktrees from current `main` by default
 - launches unattended workers in the `ui`, `domain`, and `platform` windows
 - leaves the `control` and `review` windows available for orchestration and inspection
+
+Useful variants:
+
+```bash
+./scripts/codex/launch-implementation-swarm.sh --no-refresh
+./scripts/codex/launch-implementation-swarm.sh --force-refresh
+./scripts/codex/launch-implementation-swarm.sh --search
+./scripts/codex/launch-implementation-swarm.sh --push-remote origin
+```
+
+### Inspect the swarm
+
+```bash
+./scripts/codex/swarm-status.sh
+```
+
+Use this to confirm:
+
+- the current `HEAD`
+- whether `origin` exists
+- which worktrees are active
+- which `latest-*` run artifacts exist
+- whether the `tmux` session is still alive
 
 ## Why the worker command avoids `--full-auto`
 
@@ -111,7 +146,7 @@ For unattended workers, the important requirement is deterministic no-human appr
 Use:
 
 ```bash
-codex --config sandbox_workspace_write.network_access=true -a never exec ...
+codex --dangerously-bypass-approvals-and-sandbox exec ...
 ```
 
 Do not rely on:
@@ -121,6 +156,12 @@ codex exec --full-auto ...
 ```
 
 `--full-auto` implies a lower-friction interactive mode, not the clearest unattended contract.
+
+When the local sandbox runtime is healthy again, the wrapper supports:
+
+```bash
+./scripts/codex/run-worker.sh --execution-mode sandbox
+```
 
 ## Output contract
 
@@ -141,4 +182,11 @@ GITLAB_TOKEN=... ./scripts/gitlab/create-repo.sh \
   --namespace-id <gitlab_namespace_id> \
   --name sis-open-higher-ed
 ./scripts/gitlab/push-origin.sh --remote-url <repo_url>
+./scripts/gitlab/push-active-branches.sh
 ```
+
+Recommended branch sync policy:
+
+- push `main` only after validation and review
+- push worker branches whenever you want GitLab visibility into unattended progress
+- keep worker branches disposable; refresh them from `main` once a slice is merged

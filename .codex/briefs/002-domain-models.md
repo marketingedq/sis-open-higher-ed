@@ -1,29 +1,32 @@
 # Worker Brief
 
 ## Objective
-- Introduce a documented frontend domain model for the admissions-to-enrollment wedge, including stable entity shapes, sample records, and state transitions that later UI and backend work can build on.
+- Harden the admissions-to-enrollment domain layer from the current baseline by extending validation, selectors, and test coverage without changing the UI or orchestration scripts.
 
 ## Why It Matters
-- The product thesis depends on stable contracts for person, application, document, checklist item, task, and enrollment activation. Codifying those now reduces drift before the backend exists.
+- The domain model is now the policy core for the prototype. It needs to stay deterministic, easy to consume, and well-tested before more UI and service logic builds on top of it.
 
 ## Allowed Paths
-- `src/`
-- `docs/`
+- `src/domain/`
+- `test/`
+- `docs/backend-domain-validation.md`
 
 ## Forbidden Paths
+- `src/App.jsx`
+- `src/App.css`
+- `src/services/`
 - `scripts/`
 - `.codex/runs/`
 - `package.json`
 
 ## Required Deliverables
-- Add typed-like JavaScript structures or constants for the core higher-ed entities.
-- Show how those entities relate to applicant and operator workflows.
-- Add concise documentation describing the model and intended use.
-- Keep the implementation usable by future UI and backend tasks.
+- Improve the domain module with additive selectors, evaluations, or validation rules that help real backend and operator workflows.
+- Expand automated coverage for any new behavior.
+- Keep documentation aligned with the actual exported API and guarantees.
+- Preserve immutable behavior and explicit auditability for state transitions.
 
 ## Validation
-- `npm run lint`
-- `npm run build`
+- `npm run validate`
 
 ## Stop Conditions
 - Stop if the task requires choosing a backend framework or database.

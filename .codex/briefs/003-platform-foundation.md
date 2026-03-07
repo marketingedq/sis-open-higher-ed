@@ -1,29 +1,33 @@
 # Worker Brief
 
 ## Objective
-- Prepare the repository for the next stage of implementation by adding minimal product-oriented structure, developer workflow notes, and placeholders for future admissions platform modules without breaking the current app.
+- Add a backend-ready application service layer for the admissions wedge so future UI and API work can consume validated reads, queue queries, and stage actions through one boundary.
 
 ## Why It Matters
-- The repo needs to grow from a single prototype page into an implementation workspace with clear separation between product surfaces, platform concepts, and engineering workflow.
+- The domain model now exists, but the app still needs a clean service boundary before a real backend arrives. This layer should become the seam between UI and future persistence or API code.
 
 ## Allowed Paths
-- `README.md`
 - `docs/`
-- `src/`
+- `src/services/`
+- `src/data/`
+- `src/lib/`
 
 ## Forbidden Paths
 - `scripts/codex/`
 - `.codex/runs/`
+- `src/domain/`
+- `src/App.jsx`
+- `src/App.css`
 - `package-lock.json`
 
 ## Required Deliverables
-- Improve project structure or organization where useful without introducing a backend.
-- Keep docs aligned with the current higher-ed wedge and Codex operating model.
+- Introduce a small application service boundary for admissions records, summaries, queue views, and safe stage advancement.
+- Keep the service layer pure local code; do not introduce a server framework.
+- Document how the UI or future API handlers should consume this layer.
 - Avoid speculative enterprise complexity that is not yet implementable.
 
 ## Validation
-- `npm run lint`
-- `npm run build`
+- `npm run validate`
 
 ## Stop Conditions
 - Stop if the task requires installing new infrastructure or services.
