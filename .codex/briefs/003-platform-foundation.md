@@ -1,10 +1,10 @@
 # Worker Brief
 
 ## Objective
-- Add a lightweight API-facing layer and JSON management helpers for the admissions wedge so future HTTP handlers and import/export flows can sit cleanly on top of the service boundary.
+- Build on the new admissions API seam with lightweight JSON management utilities and additive handler support that stays framework-agnostic.
 
 ## Why It Matters
-- The service and JSON persistence seams now exist. The next step is to expose them through a thin API-oriented layer and lightweight data-management utilities without pulling in a server framework too early.
+- The service and API seams now exist. The next step is to make them more operational with JSON import/export/reset utilities and cleaner handler helpers without pulling in a server framework too early.
 
 ## Allowed Paths
 - `docs/`
@@ -23,8 +23,8 @@
 - `package-lock.json`
 
 ## Required Deliverables
-- Introduce a thin API-oriented layer or handler helpers on top of the admissions application service.
-- Add lightweight JSON management helpers such as import/export, seed, or reset utilities if they fit cleanly.
+- Add lightweight JSON management helpers such as export, seed, reset, or snapshot utilities if they fit cleanly.
+- Improve or extend thin API handler helpers on top of the admissions application service where that supports future UI or automation work.
 - Keep the implementation framework-agnostic; do not introduce a server framework.
 - Document how UI or future API handlers should consume the new layer.
 - Avoid speculative enterprise complexity that is not yet implementable.

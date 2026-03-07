@@ -1,10 +1,10 @@
 # Worker Brief
 
 ## Objective
-- Extend the admissions-to-enrollment domain layer with additive mutation helpers and integrity-aware selectors for document, checklist, task, and hold interactions without changing the UI or service boundaries.
+- Extend the admissions-to-enrollment domain layer with additive mutation helpers and integrity-aware selectors for document, checklist, task, and hold interactions, ready for API-backed operator workflows.
 
 ## Why It Matters
-- The domain model is now the policy core for the prototype. The next step is to make common workflow mutations explicit and safe so UI actions and API handlers do not have to invent record-edit logic ad hoc.
+- The domain model is now the policy core for the prototype. The next step is to make common workflow mutations explicit and safe so UI actions and API handlers do not invent record-edit logic ad hoc.
 
 ## Allowed Paths
 - `src/domain/`
@@ -20,7 +20,8 @@
 - `package.json`
 
 ## Required Deliverables
-- Improve the domain module with additive selectors, evaluations, or mutation helpers that help real backend and operator workflows.
+- Add immutable mutation helpers for common operational changes such as document receipt/verification, checklist completion, task updates, and hold clearance where they fit the current model.
+- Keep auditability explicit for any mutation that changes lifecycle-relevant state.
 - Expand automated coverage for any new behavior.
 - Keep documentation aligned with the actual exported API and guarantees.
 - Preserve immutable behavior and explicit auditability for state transitions.
