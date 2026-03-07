@@ -632,6 +632,7 @@
 .insight-grid,
 .lifecycle-grid,
 .vendor-grid,
+.procurement-grid,
 .module-grid,
 .guardrail-grid,
 .builder-card-grid {
@@ -709,6 +710,38 @@
 
 .vendor-card {
   border: 1px solid var(--line);
+}
+
+.procurement-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.procurement-card {
+  display: grid;
+  gap: 1rem;
+  padding: 1.35rem;
+  border: 1px solid var(--line);
+  border-radius: 1.5rem;
+  background:
+    radial-gradient(circle at top right, rgba(245, 171, 112, 0.1), transparent 36%),
+    rgba(255, 255, 255, 0.78);
+  box-shadow: 0 20px 60px rgba(21, 25, 38, 0.08);
+}
+
+.procurement-card h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  letter-spacing: -0.03em;
+}
+
+.procurement-list {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0;
+  padding-left: 1.15rem;
+  color: var(--muted);
+  line-height: 1.6;
 }
 
 .module-card {
@@ -1030,6 +1063,7 @@
   .insight-grid,
   .lifecycle-grid,
   .vendor-grid,
+  .procurement-grid,
   .module-grid,
   .guardrail-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1093,6 +1127,7 @@
   .insight-grid,
   .lifecycle-grid,
   .vendor-grid,
+  .procurement-grid,
   .module-grid,
   .guardrail-grid {
     grid-template-columns: 1fr;

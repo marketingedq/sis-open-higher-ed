@@ -612,3 +612,87 @@ export const parityRows = [
     note: 'This is a strategic differentiator for SIS/OPEN rather than a parity gap.',
   },
 ]
+
+export const procurementTracks = [
+  {
+    stage: 'RFI',
+    title: 'Market discovery and architecture fit',
+    text:
+      'Institutions use RFIs to discover what the market can realistically support across admissions lifecycle workflows, integrations, accessibility, AI controls, and deployment options before they harden a scope.',
+    asks: [
+      'Lifecycle coverage and product roadmap',
+      'Integration posture with incumbent SIS, CRM, LMS, and identity',
+      'Security, accessibility, hosting, and compliance model',
+      'AI explainability, permissions, and fallback design',
+    ],
+  },
+  {
+    stage: 'RFP',
+    title: 'Scored functional and implementation requirements',
+    text:
+      'RFPs turn the needs analysis into scored requirements across application workflows, records, workflows, reports, services, and contractual commitments.',
+    asks: [
+      'Functional response matrix by module and workflow',
+      'Implementation approach, staffing, migration, and training',
+      'Role security, reporting, APIs, and data exchange',
+      'Support SLAs, references, and comparable deployments',
+    ],
+  },
+  {
+    stage: 'RFQ',
+    title: 'Commercial structure and vendor qualification',
+    text:
+      'RFQs and pricing phases narrow the field to qualified vendors and force clean pricing, licensing, services, and optionality details before award.',
+    asks: [
+      'Subscription, implementation, and optional-services pricing',
+      'Proof of comparable higher-ed deployments',
+      'Commercial terms, renewal model, and service boundaries',
+      'Implementation partner and subcontractor qualifications',
+    ],
+  },
+]
+
+export const procurementChecklist = [
+  {
+    category: 'Functional scope',
+    rfi: 'Show lifecycle breadth and where the platform already operates in production.',
+    rfp: 'Respond to module-level requirements such as admissions, records, advising, aid, and communications.',
+    rfq: 'Price the base scope, options, and phased rollout clearly.',
+    sisOpen: 'Admissions-to-enrollment is explicit now; later lifecycle modules are mapped with build-sequence status.',
+  },
+  {
+    category: 'Integrations and interoperability',
+    rfi: 'Describe coexistence with Banner, Colleague, PeopleSoft, Slate, Canvas, SSO, and document systems.',
+    rfp: 'Commit to APIs, file exchange, eventing, and migration or sync requirements.',
+    rfq: 'Separate implementation effort, connector pricing, and ongoing support costs.',
+    sisOpen: 'Coexistence is part of the strategy and should become a formal interface contract.',
+  },
+  {
+    category: 'Security, accessibility, and compliance',
+    rfi: 'Explain hosting, FERPA posture, role controls, accessibility, and auditability.',
+    rfp: 'Answer detailed requirements for permissions, logs, data protection, and accessibility support.',
+    rfq: 'Clarify shared responsibility, certifications, and included security services.',
+    sisOpen: 'Open architecture is a differentiator, but procurement-grade controls must be documented and testable.',
+  },
+  {
+    category: 'AI governance',
+    rfi: 'Explain where AI is used, what data it touches, and how staff retain control.',
+    rfp: 'Provide review, approval, traceability, confidence, and fallback behaviors by workflow.',
+    rfq: 'Clarify what AI capabilities are included, metered, or optional.',
+    sisOpen: 'This is a primary differentiation area and needs a crisp procurement story, not just product copy.',
+  },
+  {
+    category: 'Implementation and change management',
+    rfi: 'Describe deployment model, migration approach, and required institutional effort.',
+    rfp: 'Commit to staffing, timeline, training, data conversion, testing, and cutover model.',
+    rfq: 'Break out one-time services, training, partner costs, and renewals.',
+    sisOpen: 'The tmux and Codex builder model is internal; the external implementation story still needs customer-facing packaging.',
+  },
+  {
+    category: 'Vendor maturity and references',
+    rfi: 'Show roadmap credibility, target segment fit, and deployment examples.',
+    rfp: 'Provide references, similar-sized institutions, and proof of delivered scope.',
+    rfq: 'Confirm commercial viability, staffing, and partner qualifications.',
+    sisOpen: 'This is the current gap versus incumbents and must be mitigated by a narrower wedge and stronger proof.',
+  },
+]

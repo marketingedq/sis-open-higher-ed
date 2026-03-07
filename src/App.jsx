@@ -10,6 +10,8 @@ import {
   marketVendors,
   modeOptions,
   parityRows,
+  procurementChecklist,
+  procurementTracks,
   productRoadmap,
   proofPoints,
 } from './siteContent.js'
@@ -35,6 +37,9 @@ function App() {
           </a>
           <a className="nav-link" href="#parity">
             Parity
+          </a>
+          <a className="nav-link" href="#procurement">
+            Procurement
           </a>
           <a className="nav-link" href="#builder">
             Builder loop
@@ -382,6 +387,72 @@ function App() {
                           {row.anthology}
                         </span>
                       </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section className="section" id="procurement">
+          <div className="section-header">
+            <p className="section-kicker">RFI / RFP / RFQ</p>
+            <h2>Parity also means being legible to the procurement process that selects these systems.</h2>
+            <p className="section-description">
+              Higher-ed buyers do not evaluate SIS platforms on feature marketing alone. They run
+              discovery, scored requirements, commercial qualification, and implementation scrutiny.
+              SIS/OPEN needs a product story that survives all three phases.
+            </p>
+          </div>
+
+          <div className="procurement-grid">
+            {procurementTracks.map((track) => (
+              <article className="procurement-card" key={track.stage}>
+                <div className="lifecycle-head">
+                  <span className="journey-step">{track.stage}</span>
+                </div>
+                <h3>{track.title}</h3>
+                <p>{track.text}</p>
+                <ul className="procurement-list">
+                  {track.asks.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </article>
+            ))}
+          </div>
+
+          <div className="parity-panel">
+            <div className="panel-header">
+              <h3>Procurement readiness matrix</h3>
+              <p>
+                This matrix translates the product strategy into the categories buyers usually score
+                during RFI, RFP, and RFQ processes for enterprise student systems.
+              </p>
+            </div>
+
+            <div className="parity-table-wrap">
+              <table className="parity-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Category</th>
+                    <th scope="col">RFI</th>
+                    <th scope="col">RFP</th>
+                    <th scope="col">RFQ</th>
+                    <th scope="col">SIS/OPEN stance</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {procurementChecklist.map((row) => (
+                    <tr key={row.category}>
+                      <th scope="row">
+                        <div className="parity-cell-title">{row.category}</div>
+                      </th>
+                      <td>{row.rfi}</td>
+                      <td>{row.rfp}</td>
+                      <td>{row.rfq}</td>
+                      <td>{row.sisOpen}</td>
                     </tr>
                   ))}
                 </tbody>
